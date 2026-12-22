@@ -2,6 +2,9 @@
 # Features: Sujan + 5sim + Globerboost + Manual + Wallet + Referral + Admin
 
 import os
+import threading, http.server
+PORT = int(os.environ.get("PORT", 10000))
+threading.Thread(target=http.server.HTTPServer(('0.0.0.0', PORT), http.server.SimpleHTTPRequestHandler).serve_forever, daemon=True).start()
 import sqlite3
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes

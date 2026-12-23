@@ -23,17 +23,27 @@ def run_web():
     port = int(os.getenv("PORT", "10000"))
     app_web.run(host="0.0.0.0", port=port)
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-PAYSTACK_SECRET = os.getenv("PAYSTACK_SECRET_KEY", "").strip()
-SUPER_ADMIN = os.getenv("SUPER_ADMIN_USERNAME", "hardesoy3").replace("@", "").lower().strip()
+# --- ALL API KEYS - FIXED TO READ ANY NAME YOU USE FOR RENDER ---
+def get_env(*names):
+    for n in names:
+        v = os.getenv(n, "").strip()
+        if v:
+            return v
+    return ""
+
+BOT_TOKEN = get_env("BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_TOKEN")
+PAYSTACK_SECRET = get_env("PAYSTACK_SECRET_KEY", "PAYSTACK_SECRET", "PAYSTACK_KEY")
+SUPER_ADMIN = get_env("SUPER_ADMIN_USERNAME", "SUPER_ADMIN", "ADMIN_USERNAME", "ADMIN").replace("@", "").lower().strip() or "hardesoy3"
 DB = "shop.db"
 
-BOOST_API_URL = os.getenv("BOOST_API_URL", "").strip()
-BOOST_API_KEY = os.getenv("BOOST_API_KEY", "").strip()
-NUMBERS_API_URL = os.getenv("NUMBERS_API_URL", "").strip()
-NUMBERS_API_KEY = os.getenv("NUMBERS_API_KEY", "").strip()
-LOGS_SOURCE_URL = os.getenv("SUJAN_LOGS_API_URL", os.getenv("LOGS_SOURCE_URL", "")).strip()
-SUJAN_LOGS_API_KEY = os.getenv("SUJAN_LOGS_API_KEY", "").strip()
+BOOST_API_URL = get_env("BOOST_API_URL", "SUJAN_BOOST_API_URL", "BOOST_URL")
+BOOST_API_KEY = get_env("BOOST_API_KEY", "SUJAN_BOOST_API_KEY", "BOOST_KEY")
+NUMBERS_API_URL = get_env("NUMBERS_API_URL", "SUJAN_NUMBERS_API_URL", "NUMBERS_URL", "NUMBER_API_URL")
+NUMBERS_API_KEY = get_env("NUMBERS_API_KEY", "SUJAN_NUMBERS_API_KEY", "NUMBERS_KEY", "NUMBER_API_KEY")
+LOGS_SOURCE_URL = get_env("SUJAN_LOGS_API_URL", "LOGS_SOURCE_URL", "SUJAN_LOGS_URL", "LOGS_API_URL")
+SUJAN_LOGS_API_KEY = get_env("SUJAN_LOGS_API_KEY", "LOGS_API_KEY", "SUJAN_API_KEY")
+
+BOT_USERNAME = get_env("BOT_USERNAME", "TELEGRAM_BOT_USERNAME") or "TheLeoPlug"
 
 def db():
     conn = sqlite3.connect(DB, check_same_thread=False)
@@ -141,13 +151,11 @@ def external_log_available():
 
 def main_menu(user):
     kb = [
-        [InlineKeyboardButton("BUY LOGS / SOCIAL LOGINS", callback_data="cat_logs")],
-        [InlineKeyboardButton("BUY NUMBERS + INSTANT CODE", callback_data="buy_numbers")],
-        [InlineKeyboardButton("BOOST ACCOUNTS", callback_data="boost")],
-        [InlineKeyboardButton("VPN & PROXY", callback_data="cat_vpn")],
-        [InlineKeyboardButton("GAMING ACCOUNTS", callback_data="cat_gaming")],
-        [InlineKeyboardButton("Wallet", callback_data="wallet"), InlineKeyboardButton("Profile", callback_data="profile")],
-        [InlineKeyboardButton("Referral", callback_data="referral"), InlineKeyboardButton("Help", callback_data="help")],
+        [InlineKeyboardButton("BUY LOGS 🪵", callback_data="cat_logs")],
+        [InlineKeyboardButton("BUY NUMBERS 📞", callback_data="buy_numbers")],
+        [InlineKeyboardButton("BOOST ACCOUNT 🚀", callback_data="boost")],
+        [InlineKeyboardButton("Wallet 💰", callback_data="wallet"), InlineKeyboardButton("Profile 👤", callback_data="profile")],
+        [InlineKeyboardButton("Referral 🎁", callback_data="referral"), InlineKeyboardButton("Help 🛠️", callback_data="help")],
     ]
     username = getattr(user, "username", None)
     if username and is_admin(username):
@@ -162,7 +170,7 @@ def create_payment(user_id, amount_naira):
     amount_kobo = int(amount_naira) * 100
     ref = f"dleo_{user_id}_{uuid.uuid4().hex[:8]}"
     try:
-        r = requests.post("https://api.paystack.co/transaction/initialize", headers={"Authorization": f"Bearer {PAYSTACK_SECRET}", "Content-Type": "application/json"}, json={"email": f"user{user_id}@dleoplug.com", "amount": amount_kobo, "reference": ref}, timeout=15)
+        r = requests.post("https://api.paystack.co/transaction/initialize", headers={"Authorization": f"Bearer {PAYSTACK_SECRET}", "Content-Type": "application/json"}, json={"email": f"user{user_id}@dleoplug.com", "amount": amount_kobo, "reference": ref, "callback_url": f"https://t.me/{BOT_USERNAME}"}, timeout=15)
         data = r.json()
         if data.get("status"):
             conn = db()
@@ -205,15 +213,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     get_user(user.id, ref_by)
     await check_expired_numbers(user.id)
     bal, spent = get_balance(user.id)
-    text = f"Welcome to DLEO PLUG!\n\nYour trusted plug for:\nVirtual Numbers + Instant Code\nBuy & Sell Social Media Logins\nBoost Social Media Accounts\nVPN & Proxy Services\nGaming Accounts & More!\n\nWebsite: https://www.dleoplug.com.ng\nTelegram: https://t.me/TheLeoPlug\n\nYour ID: #{user.id}\nBalance: N{bal:,}\nTotal Spent: N{spent:,}\n\nChoose what you want to buy:"
+    text = f"Welcome to DLEO PLUG!\n\nYour trusted plug for:\nVirtual Numbers + Instant Code\nBuy & Sell Social Media Logins\nBoost Social Media Accounts & More!\n\nYour ID: #{user.id}\nBalance: N{bal:,}\nTotal Spent: N{spent:,}\n\nChoose what you want to buy:"
     if update.message:
-        await update.message.reply_text(text, reply_markup=main_menu(user))
+        await update.message.reply_text(text, reply_markup=main_menu(user), disable_web_page_preview=True)
     else:
         q = update.callback_query
         try:
-            await q.edit_message_text(text, reply_markup=main_menu(user))
+            await q.edit_message_text(text, reply_markup=main_menu(user), disable_web_page_preview=True)
         except:
-            await q.message.reply_text(text, reply_markup=main_menu(user))
+            await q.message.reply_text(text, reply_markup=main_menu(user), disable_web_page_preview=True)
 
 async def home_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await start(update, context)
@@ -259,7 +267,7 @@ async def show_referral(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
-    text = "Help\n\n1. Tap Add Funds to add money\n2. Choose LOGS, NUMBERS, BOOST, VPN or GAMING\n3. Pick item, confirm, e go deliver instantly\n\nWebsite: https://www.dleoplug.com.ng\nTelegram: https://t.me/TheLeoPlug"
+    text = "Help\n\n1. Tap Add Funds to add money\n2. Choose LOGS, NUMBERS, BOOST\n3. Pick item, confirm, e go deliver instantly"
     await q.edit_message_text(text, reply_markup=back_home())
 
 async def show_category(update: Update, context: ContextTypes.DEFAULT_TYPE, category=None):
@@ -267,13 +275,13 @@ async def show_category(update: Update, context: ContextTypes.DEFAULT_TYPE, cate
     await q.answer()
     if category is None:
         category = q.data.replace("cat_", "")
-    titles = {"logs": "BUY LOGS / SOCIAL LOGINS", "vpn": "VPN & PROXY", "gaming": "GAMING ACCOUNTS"}
+    titles = {"logs": "BUY LOGS 🪵"}
     title = titles.get(category, category.upper())
     conn = db()
     rows = conn.execute("SELECT id, title, price FROM products WHERE category=? ORDER BY id DESC", (category,)).fetchall()
     conn.close()
     if not rows:
-        await q.edit_message_text(f"{title}\n\nNo items available now. Check again soon.", reply_markup=back_home())
+        await q.edit_message_text(f"{title}\n\nNo items added yet for {title}.\n\nTell us wetin you want — e.g. 'USA Bank Log' and Admin go add am.\n\nOr tap Home to try Numbers / Boost.", reply_markup=back_home())
         return
     kb = [[InlineKeyboardButton(f"{t} - N{p:,}", callback_data=f"buyprod_{i}")] for i, t, p in rows]
     kb.append([InlineKeyboardButton("Back", callback_data="home")])
@@ -312,13 +320,20 @@ async def show_buy_numbers(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn = db()
     rows = conn.execute("SELECT id, title, price FROM numbers ORDER BY id DESC").fetchall()
     conn.close()
-    if not rows:
-        await q.edit_message_text("Out of stock, try again soon!", reply_markup=back_home())
+    if rows:
+        kb = [[InlineKeyboardButton(f"{t} - N{p:,}", callback_data=f"buynum_{i}")] for i, t, p in rows]
+        kb.append([InlineKeyboardButton("My Numbers", callback_data="my_numbers")])
+        kb.append([InlineKeyboardButton("Back", callback_data="home")])
+        await q.edit_message_text("BUY NUMBERS 📞\n\nChoose a number:", reply_markup=InlineKeyboardMarkup(kb))
         return
-    kb = [[InlineKeyboardButton(f"{t} - N{p:,}", callback_data=f"buynum_{i}")] for i, t, p in rows]
-    kb.append([InlineKeyboardButton("My Numbers", callback_data="my_numbers")])
-    kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    await q.edit_message_text("BUY NUMBERS\n\nChoose a number:", reply_markup=InlineKeyboardMarkup(kb))
+    kb = [
+        [InlineKeyboardButton("USA 🇺🇸", callback_data="num_country_USA")],
+        [InlineKeyboardButton("UK 🇬🇧", callback_data="num_country_UK")],
+        [InlineKeyboardButton("Nigeria 🇳🇬", callback_data="num_country_Nigeria")],
+        [InlineKeyboardButton("Canada 🇨🇦", callback_data="num_country_Canada")],
+        [InlineKeyboardButton("Back", callback_data="home")]
+    ]
+    await q.edit_message_text("BUY NUMBERS 📞\n\nWhich country number you want?", reply_markup=InlineKeyboardMarkup(kb))
 
 async def buy_num_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -415,13 +430,20 @@ async def show_boost(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn = db()
     rows = conn.execute("SELECT id, title, price FROM boosts ORDER BY id DESC").fetchall()
     conn.close()
-    if not rows:
-        await q.edit_message_text("Service is not available now, try again soon!", reply_markup=back_home())
+    if rows:
+        kb = [[InlineKeyboardButton(f"{t} - N{p:,}", callback_data=f"buyboost_{i}")] for i, t, p in rows]
+        kb.append([InlineKeyboardButton("My Boost Orders", callback_data="my_boosts")])
+        kb.append([InlineKeyboardButton("Back", callback_data="home")])
+        await q.edit_message_text("BOOST ACCOUNT 🚀\n\nChoose a service:", reply_markup=InlineKeyboardMarkup(kb))
         return
-    kb = [[InlineKeyboardButton(f"{t} - N{p:,}", callback_data=f"buyboost_{i}")] for i, t, p in rows]
-    kb.append([InlineKeyboardButton("My Boost Orders", callback_data="my_boosts")])
-    kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    await q.edit_message_text("BOOST ACCOUNTS\n\nChoose a service:", reply_markup=InlineKeyboardMarkup(kb))
+    kb = [
+        [InlineKeyboardButton("TikTok", callback_data="boost_platform_TikTok")],
+        [InlineKeyboardButton("Instagram", callback_data="boost_platform_Instagram")],
+        [InlineKeyboardButton("YouTube", callback_data="boost_platform_YouTube")],
+        [InlineKeyboardButton("Telegram", callback_data="boost_platform_Telegram")],
+        [InlineKeyboardButton("Back", callback_data="home")]
+    ]
+    await q.edit_message_text("BOOST ACCOUNT 🚀\n\nWhich platform you want boost?", reply_markup=InlineKeyboardMarkup(kb))
 
 async def buy_boost_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -494,8 +516,6 @@ async def show_admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.answer()
     kb = [
         [InlineKeyboardButton("Add Log / Login", callback_data="admin_add_prod_logs")],
-        [InlineKeyboardButton("Add VPN / Proxy", callback_data="admin_add_prod_vpn")],
-        [InlineKeyboardButton("Add Gaming Account", callback_data="admin_add_prod_gaming")],
         [InlineKeyboardButton("Add Number", callback_data="admin_add_number")],
         [InlineKeyboardButton("Add Boost Service", callback_data="admin_add_boost")],
         [InlineKeyboardButton("View Products", callback_data="admin_view_products")],
@@ -562,7 +582,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_referral(update, context)
     elif data == "help":
         await show_help(update, context)
-    elif data in ("cat_logs", "cat_vpn", "cat_gaming"):
+    elif data in ("cat_logs",):
         await show_category(update, context)
     elif data.startswith("buyprod_"):
         await buy_product_cb(update, context)
@@ -590,11 +610,28 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await manage_users(update, context)
     elif data == "admin_view_products":
         await admin_view_products(update, context)
+    elif data.startswith("num_country_"):
+        country = data.replace("num_country_", "")
+        context.user_data["num_country"] = country
+        kb = [
+            [InlineKeyboardButton("WhatsApp", callback_data="num_service_whatsapp")],
+            [InlineKeyboardButton("Telegram", callback_data="num_service_telegram")],
+            [InlineKeyboardButton("Gmail", callback_data="num_service_gmail")],
+            [InlineKeyboardButton("Back", callback_data="buy_numbers")]
+        ]
+        await q.edit_message_text(f"Country: {country}\n\nWhich platform you want the number for?", reply_markup=InlineKeyboardMarkup(kb))
+    elif data.startswith("num_service_"):
+        service = data.replace("num_service_", "")
+        country = context.user_data.get("num_country", "USA")
+        await q.edit_message_text(f"You pick: {country} number for {service}.\n\nAdmin go add price soon. For now, tap My Numbers to see your active numbers.", reply_markup=back_home())
+    elif data.startswith("boost_platform_"):
+        platform = data.replace("boost_platform_", "")
+        await q.edit_message_text(f"You pick Boost for {platform}.\n\nSend your {platform} link now, and tell us how many followers / likes you want.\nExample: https://tiktok.com/@yourname - 1k followers", reply_markup=back_home())
     elif data == "add_funds":
         context.user_data["awaiting"] = "add_funds_amount"
         await q.answer()
         await q.edit_message_text("How much do you want to add?\nExample: 1000\n\nMinimum: N100\n\nSend /cancel to cancel.", reply_markup=back_home())
-    elif data in ("admin_add_prod_logs", "admin_add_prod_vpn", "admin_add_prod_gaming"):
+    elif data in ("admin_add_prod_logs",):
         if not is_admin(q.from_user.username):
             await q.answer("Not authorized", show_alert=True)
             return

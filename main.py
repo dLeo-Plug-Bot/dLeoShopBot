@@ -58,8 +58,7 @@ def display_country(name):
     if "united states" in n or n=="usa" or n=="us": return "USA"
     if "united kingdom" in n or n=="england" or n=="uk" or n=="gb": return "UK"
     return name
-def display_platform(name):
-    return str(name)
+def display_platform(name): return str(name)
 def extract_code(raw):
     if raw is None: return ""
     s=str(raw).strip()
@@ -162,7 +161,7 @@ def sim_headers(): return {"Authorization":"Bearer "+FIVESIM_API_KEY,"Accept":"a
 def get_numbers_status():
     if not FIVESIM_API_URL or not FIVESIM_API_KEY: return "OFF - Set FIVESIM_API_URL / KEY"
     try:
-        r=requests.get(sim_base()+"/user/profile", headers=sim_headers(), timeout=8)
+        r=requests.get(sim_base()+"/user/profile", headers=sim_headers(), timeout=12)
         if r.status_code==200:
             d=r.json(); return "ONLINE - Balance: "+str(d.get("balance", d.get("Balance","")))+" | Base: "+sim_base()
         return "Code "+str(r.status_code)+" | Base: "+sim_base()
@@ -170,7 +169,7 @@ def get_numbers_status():
 def get_boost_status():
     if not GLOBERBOOST_API_URL or not GLOBERBOOST_API_KEY: return "OFF - Set GLOBERBOOST_API_URL / KEY"
     try:
-        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"balance"}, timeout=8)
+        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"balance"}, timeout=12)
         d=r.json()
         if "balance" in d: return "ONLINE - Balance: "+str(d["balance"])
         return "ONLINE"
@@ -181,13 +180,13 @@ def get_all_status():
 def get_number_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return "ACTIVE"
     try:
-        r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=8)
+        r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=12)
         return str(r.json().get("status","ACTIVE")).upper()
     except: return "ACTIVE"
 def get_sms_code(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return ""
     try:
-        r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=8)
+        r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=12)
         d=r.json()
         sms_list=d.get("sms") or d.get("sms_codes") or []
         if isinstance(sms_list, list) and len(sms_list)>0:
@@ -201,6 +200,27 @@ def get_sms_code(ext_id):
         c=extract_code(d.get("code"))
         if c: return c
     except: pass
+    try:
+        r=requests.get(sim_base()+"/user/sms/"+str(ext_id), headers=sim_headers(), timeout=12)
+        d=r.json()
+        if isinstance(d,list) and len(d)>0:
+            first=d[0]
+            if isinstance(first,dict):
+                c=extract_code(first.get("code") or first.get("text") or "")
+                if c: return c
+            elif isinstance(first,str):
+                c=extract_code(first)
+                if c: return c
+        if isinstance(d,dict):
+            sms_list=d.get("sms") or []
+            if isinstance(sms_list, list) and len(sms_list)>0:
+                first=sms_list[0]
+                if isinstance(first,dict):
+                    c=extract_code(first.get("code") or first.get("text") or "")
+                    if c: return c
+            c=extract_code(d.get("code"))
+            if c: return c
+    except: pass
     return ""
 def cancel_number_strict(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return True,"manual"
@@ -208,7 +228,7 @@ def cancel_number_strict(ext_id):
     if code and len(code)>=3:
         return False,"Code don enter already - cannot cancel.\n\nYour Code: "+str(code)
     try:
-        r=requests.get(sim_base()+"/user/cancel/"+str(ext_id), headers=sim_headers(), timeout=8)
+        r=requests.get(sim_base()+"/user/cancel/"+str(ext_id), headers=sim_headers(), timeout=12)
         if r.status_code==200: return True,"cancelled for 5sim"
         return False,"5sim no gree cancel - "+r.text[:80]
     except Exception as e: return False,"Error - "+str(e)[:60]
@@ -242,7 +262,7 @@ def fetch_countries():
     urls=[sim_base()+"/guest/countries", sim_base()+"/user/countries", "https://5sim.net/v1/guest/countries"]
     for url in urls:
         try:
-            r=requests.get(url, headers=sim_headers(), timeout=8)
+            r=requests.get(url, headers=sim_headers(), timeout=12)
             if r.status_code!=200: continue
             out=parse_countries_data(r.json()); uniq=[]; seen=set()
             for code,name in out:
@@ -254,7 +274,7 @@ def fetch_platforms(country_code):
     urls=[sim_base()+"/guest/products/"+str(country_code), sim_base()+"/guest/products/"+str(country_code)+"/any", sim_base()+"/user/products/"+str(country_code), "https://5sim.net/v1/guest/products/"+str(country_code)]
     for url in urls:
         try:
-            r=requests.get(url, headers=sim_headers(), timeout=8)
+            r=requests.get(url, headers=sim_headers(), timeout=12)
             if r.status_code!=200: continue
             out=parse_platforms_data(r.json())
             if out: return out
@@ -264,7 +284,7 @@ def parse_expires_to_mins(exp_raw):
     try:
         if exp_raw is None: return 15
         if isinstance(exp_raw, (int, float)):
-            if exp_raw > 1000000000: return 15
+            if exp_raw > 1000000000: return max(1, int((int(exp_raw) - int(time.time())) // 60)) if exp_raw > int(time.time()) else 15
             if exp_raw > 1000: return 15
             return int(exp_raw) if int(exp_raw) > 0 else 15
         if isinstance(exp_raw, str):
@@ -275,7 +295,20 @@ def parse_expires_to_mins(exp_raw):
                 if f > 1000000000: return 15
                 return int(f) if int(f) > 0 else 15
             except: pass
-            return 15
+            try:
+                clean=s.replace("Z","+00:00")
+                if "." in clean:
+                    main, rest = clean.split(".", 1)
+                    digits=""
+                    for ch in rest:
+                        if ch.isdigit(): digits+=ch
+                        else: break
+                    clean = main + "." + digits[:6] + "+00:00"
+                dt=datetime.fromisoformat(clean)
+                now_dt=datetime.now(timezone.utc) if dt.tzinfo else datetime.now()
+                diff=(dt - now_dt).total_seconds() if dt.tzinfo else (dt - datetime.now()).total_seconds()
+                return max(1, int(diff//60)) if diff>0 else 15
+            except: return 15
         return 15
     except: return 15
 def buy_number(country_code, product):
@@ -284,10 +317,10 @@ def buy_number(country_code, product):
     last_err=""
     for url in urls:
         try:
-            r=requests.get(url, headers=sim_headers(), timeout=10)
+            r=requests.get(url, headers=sim_headers(), timeout=15)
             txt=(r.text or "").strip()
             if not txt:
-                last_err="5sim return empty - try again"
+                last_err="5sim return empty - try again, or this product don finish for this country"
                 continue
             try: d=r.json()
             except: last_err="5sim reply (not JSON): "+txt[:150]; continue
@@ -302,14 +335,14 @@ def buy_number(country_code, product):
 def get_boost_order_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return "In Progress"
     try:
-        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"status","order":ext_id}, timeout=8)
+        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"status","order":ext_id}, timeout=12)
         return str(r.json().get("status","In Progress"))
     except: return "In Progress"
 def cancel_boost_strict(ext_id):
     live=get_boost_order_status(ext_id)
     if live.lower() in ("completed","complete","done"): return False,"Boost already completed - cannot cancel"
     try:
-        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"cancel","order":ext_id}, timeout=8)
+        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"cancel","order":ext_id}, timeout=12)
         d=r.json()
         if d.get("cancel") or d.get("status")=="cancelled": return True,"cancelled"
         return False,"This boost cannot be cancelled"
@@ -323,7 +356,7 @@ def sync_boost(user_id):
     conn.close()
 def fetch_boost_services():
     try:
-        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"services"}, timeout=10)
+        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"services"}, timeout=15)
         d=r.json(); out=[]
         if isinstance(d,list) and d:
             for x in d:
@@ -341,7 +374,7 @@ def fetch_boost_services():
     return []
 def buy_boost_real(service_id, link, qty):
     try:
-        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"add","service":service_id,"link":link,"quantity":qty}, timeout=10)
+        r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"add","service":service_id,"link":link,"quantity":qty}, timeout=15)
         d=r.json(); logger.info("ADD: "+str(d))
         if d.get("order"): return True, str(d["order"]), ""
         return False,None,str(d.get("error",d))
@@ -355,7 +388,7 @@ def back_home(): return InlineKeyboardMarkup([[InlineKeyboardButton("Back ⬅️
 def create_payment(uid, amt):
     ref="dleo_"+str(uid)+"_"+uuid.uuid4().hex[:8]
     try:
-        r=requests.post("https://api.paystack.co/transaction/initialize", headers={"Authorization":"Bearer "+PAYSTACK_SECRET,"Content-Type":"application/json"}, json={"email":"user"+str(uid)+"@dleoplug.com","amount":int(amt)*100,"reference":ref,"callback_url":"https://t.me/"+BOT_USERNAME}, timeout=10)
+        r=requests.post("https://api.paystack.co/transaction/initialize", headers={"Authorization":"Bearer "+PAYSTACK_SECRET,"Content-Type":"application/json"}, json={"email":"user"+str(uid)+"@dleoplug.com","amount":int(amt)*100,"reference":ref,"callback_url":"https://t.me/"+BOT_USERNAME}, timeout=15)
         d=r.json()
         if d.get("status"):
             conn=db(); conn.execute("INSERT INTO payments (ref, user_id, amount) VALUES (?, ?, ?)", (ref,uid,int(amt))); conn.commit(); conn.close()
@@ -364,7 +397,7 @@ def create_payment(uid, amt):
     return None,None
 def verify_payment(ref):
     try:
-        r=requests.get("https://api.paystack.co/transaction/verify/"+ref, headers={"Authorization":"Bearer "+PAYSTACK_SECRET}, timeout=10)
+        r=requests.get("https://api.paystack.co/transaction/verify/"+ref, headers={"Authorization":"Bearer "+PAYSTACK_SECRET}, timeout=15)
         d=r.json(); return bool(d.get("status") and d["data"]["status"]=="success")
     except: return False
 async def check_expired(user_id):
@@ -541,7 +574,7 @@ async def show_countries_page(update, context, page, query):
 async def show_sim_platforms(update, context, country_code):
     q=update.callback_query; prods=fetch_platforms(country_code)
     if not prods:
-        await q.edit_message_text("No platforms for this country.\n\nTry USA or UK.\n\nDebug: "+get_numbers_status(), reply_markup=back_home()); return
+        await q.edit_message_text("No platforms for this country.\n\nThis country fit don finish for 5sim now, or your 5sim balance low.\n\nTry USA or UK.\n\nDebug: "+get_numbers_status(), reply_markup=back_home()); return
     prods=order_top(prods, TOP_SIM_PLATFORMS, lambda x: x[1]); context.user_data["sim_prods"]=prods; context.user_data["sim_country"]=country_code
     await show_platforms_page(update, context, 0, "")
 async def show_platforms_page(update, context, page, query):
@@ -572,7 +605,7 @@ async def buy_sim_number(update, context):
         await q.edit_message_text("Need N"+format(sell,",")+" for "+name+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
     success,phone,ext_id,exp,err=buy_number(country, prod)
     if not success:
-        await q.edit_message_text("Failed: "+err+"\n\nNo money deducted.", reply_markup=back_home()); return
+        await q.edit_message_text("Failed: "+err+"\n\nNo money deducted.\n\nDebug: "+get_numbers_status(), reply_markup=back_home()); return
     countries_dict=dict(context.user_data.get("sim_countries",[])); cname_show=display_country(countries_dict.get(country, country))
     conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (sell,sell,q.from_user.id))
     expires=now_ts()+(exp*60)
@@ -619,13 +652,15 @@ async def cancel_number_cb(update, context):
     price,ext_id,_,phone,title=row; conn.close()
     code=get_sms_code(ext_id)
     if code and len(code)>=3:
-        await q.edit_message_text("Cannot Cancel ❌\n\nCode don enter already.", reply_markup=back_home()); return
+        try: await q.edit_message_text("Cannot Cancel ❌\n\nCode don enter already for 5sim.\n\n"+title+"\nNumber: `"+phone+"`\nCode: `"+code+"`", parse_mode="Markdown", reply_markup=back_home())
+        except: await q.edit_message_text("Cannot Cancel ❌\n\nCode don enter already for 5sim.\n\n"+title+"\n"+phone+"\nCode: "+code, reply_markup=back_home())
+        return
     ok,reason=cancel_number_strict(ext_id)
     if not ok: await q.edit_message_text("Cannot Cancel ❌\n\n"+reason, reply_markup=back_home()); return
     conn=db(); conn.execute("UPDATE number_orders SET status='cancelled' WHERE id=?", (oid,)); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,q.from_user.id)); conn.commit(); conn.close()
     add_tx(q.from_user.id, price, "refund", "Refund - Number cancelled for 5sim")
     bal,_=get_balance(q.from_user.id)
-    await q.edit_message_text("Cancelled ✅\n\n"+title+"\n"+phone+"\nN"+format(price,",")+" refunded.\nBalance: N"+format(bal,","), reply_markup=back_home())
+    await q.edit_message_text("Cancelled ✅ - Cancelled for 5sim\n\n"+title+"\n"+phone+"\nN"+format(price,",")+" refunded.\nBalance: N"+format(bal,","), reply_markup=back_home())
 def get_boost_platforms(services):
     plats=[]
     for sid,name,rate,min_q,max_q in services:
@@ -876,13 +911,13 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data=="manage_users": await manage_users(update, context)
     elif data=="admin_view_logs": await admin_view_logs(update, context)
     elif data=="bulk_balance":
-        context.user_data["awaiting"]="bulk_balance"; await q.answer(); await q.edit_message_text("Bulk Balance - send like this:\nID amount")
+        context.user_data["awaiting"]="bulk_balance"; await q.answer(); await q.edit_message_text("Bulk Balance - send like this:\nID amount\nExample:\n123456 5000")
     elif data=="bulk_price":
-        context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Send all 4 like this:\nFIVESIM_RATE FIVESIM_PROFIT GLOBERBOOST_RATE GLOBERBOOST_PROFIT")
+        context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Send all 4 like this:\nFIVESIM_RATE FIVESIM_PROFIT GLOBERBOOST_RATE GLOBERBOOST_PROFIT\nExample:\n1600 1000 1500 1000")
     elif data.startswith("set_"):
         context.user_data["awaiting"]=data; await q.answer(); await q.edit_message_text("Send new value for "+data)
     elif data=="admin_add_log_fast":
-        context.user_data["awaiting"]="admin_add_log_fast"; await q.answer(); await q.edit_message_text("Send logs like this:\nCategory | Title | Price | Description")
+        context.user_data["awaiting"]="admin_add_log_fast"; await q.answer(); await q.edit_message_text("Send logs like this:\nCategory | Title | Price | Description\nNext line: profile_link | backend")
     elif data=="edit_log_backend":
         context.user_data["awaiting"]="edit_log_backend"; await q.answer(); await q.edit_message_text("Send: ProductID | New Backend")
     elif data=="add_admin":
@@ -890,7 +925,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data=="remove_admin":
         context.user_data["awaiting"]="remove_admin"; await q.answer(); await q.edit_message_text("Send admin username to remove")
     elif data=="add_balance":
-        context.user_data["awaiting"]="add_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount")
+        context.user_data["awaiting"]="add_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount\nExample: 123456 5000")
     elif data=="remove_balance":
         context.user_data["awaiting"]="remove_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount")
     elif data=="edit_balance":
@@ -903,10 +938,11 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text=msg.text.strip(); user=update.effective_user; get_user(user.id)
     awaiting=context.user_data.get("awaiting")
     if not awaiting: return
+    # ADD FUNDS - REAL PAYSTACK
     if awaiting=="add_funds":
         try:
             amt=int(text.replace(",","").replace("N",""))
-            if amt<500: await msg.reply_text("Min na N500."); return
+            if amt<500: await msg.reply_text("Min na N500. Send again."); return
             ref,url=create_payment(user.id, amt)
             if not url: await msg.reply_text("Paystack error, try again."); return
             context.user_data["pay_ref"]=ref
@@ -915,6 +951,24 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["awaiting"]=None
         except: await msg.reply_text("Send number only. Example: 5000")
         return
+    # PRICE SETTING - REAL, SAVES TO DB
+    if awaiting in ("set_fivesim_rate","set_fivesim_profit","set_globerboost_rate","set_globerboost_profit"):
+        try:
+            val=float(text.replace(",","").replace("N",""))
+            key_map={"set_fivesim_rate":"FIVESIM_RATE","set_fivesim_profit":"FIVESIM_PROFIT","set_globerboost_rate":"GLOBERBOOST_RATE","set_globerboost_profit":"GLOBERBOOST_PROFIT"}
+            set_setting(key_map[awaiting], val)
+            await msg.reply_text(f"✅ Saved! {key_map[awaiting]} = {val}\n\nNew price go show for users now. Check BUY NUMBERS / BOOST to confirm.")
+        except: await msg.reply_text("Send number only. Example: 1600")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="bulk_price":
+        try:
+            parts=text.replace(","," ").split()
+            if len(parts)!=4: await msg.reply_text("Send 4 numbers like this:\n1600 1000 1500 1000"); return
+            set_setting("FIVESIM_RATE", float(parts[0])); set_setting("FIVESIM_PROFIT", float(parts[1])); set_setting("GLOBERBOOST_RATE", float(parts[2])); set_setting("GLOBERBOOST_PROFIT", float(parts[3]))
+            await msg.reply_text(f"✅ Bulk price saved!\nFIVESIM: x{parts[0]} + N{parts[1]}\nGLOBER: x{parts[2]} + N{parts[3]}")
+        except: await msg.reply_text("Send 4 numbers. Example: 1600 1000 1500 1000")
+        context.user_data["awaiting"]=None; return
+    # BOOST - REAL GLOBERBOOST
     if awaiting=="boost_quantity":
         try:
             qty=int(text.replace(",","")); context.user_data["boost_qty"]=qty; context.user_data["awaiting"]="boost_link"
@@ -926,16 +980,85 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         price=calc_boost_price_for_qty(rate, qty); bal,_=get_balance(user.id)
         if bal<price: await msg.reply_text(f"Money no reach. Need N{price:,} Balance: N{bal:,}"); context.user_data["awaiting"]=None; return
         ok,ext_id,err=buy_boost_real(sid, link, qty)
-        if not ok: await msg.reply_text("Failed: "+str(err)); context.user_data["awaiting"]=None; return
+        if not ok: await msg.reply_text("Failed: "+str(err)+"\nNo money deducted."); context.user_data["awaiting"]=None; return
         conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (price,price,user.id))
         conn.execute("INSERT INTO boost_orders (user_id, title, link, price, qty, status, external_id, created_at) VALUES (?, ?, ?, ?, ?, 'processing', ?, ?)", (user.id, title, link, price, qty, ext_id, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
         add_tx(user.id, -price, "purchase", "Bought "+title)
-        await msg.reply_text(f"Boost Ordered ✅\n\n{title}\nQty: {qty}\nLink: {link}\nPrice: N{price:,}\nOrder ID: {ext_id}")
+        await msg.reply_text(f"Boost Ordered ✅ LIVE\n\n{title}\nQty: {qty}\nLink: {link}\nPrice: N{price:,}\nOrder ID: {ext_id}\n\nGloberboost don receive am.")
+        context.user_data["awaiting"]=None; return
+    # ADMIN BALANCE - REAL
+    if awaiting=="add_balance":
+        try:
+            uid_s, amt_s=text.replace(","," ").split(); uid=int(uid_s); amt=int(amt_s)
+            conn=db(); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close(); add_tx(uid, amt, "funding", "Admin add balance")
+            await msg.reply_text(f"✅ Added N{amt:,} to {uid}. New balance: N{get_balance(uid)[0]:,}")
+        except: await msg.reply_text("Send: UserID Amount\nExample: 123456 5000")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="remove_balance":
+        try:
+            uid_s, amt_s=text.replace(","," ").split(); uid=int(uid_s); amt=int(amt_s)
+            conn=db(); conn.execute("UPDATE users SET balance = balance - ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close()
+            await msg.reply_text(f"✅ Removed N{amt:,} from {uid}. New balance: N{get_balance(uid)[0]:,}")
+        except: await msg.reply_text("Send: UserID Amount")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="edit_balance":
+        try:
+            uid_s, amt_s=text.replace(","," ").split(); uid=int(uid_s); amt=int(amt_s)
+            conn=db(); conn.execute("UPDATE users SET balance = ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close()
+            await msg.reply_text(f"✅ Balance for {uid} set to N{amt:,}")
+        except: await msg.reply_text("Send: UserID NewBalance")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="check_balance":
+        try:
+            uid=int(text.strip()); bal,spent=get_balance(uid)
+            await msg.reply_text(f"User {uid}\nBalance: N{bal:,}\nSpent: N{spent:,}")
+        except: await msg.reply_text("Send UserID only")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="bulk_balance":
+        try:
+            lines=text.strip().split("\n"); done=0
+            for line in lines:
+                parts=line.replace(","," ").split()
+                if len(parts)!=2: continue
+                uid=int(parts[0]); amt=int(parts[1])
+                conn=db(); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close(); done+=1
+            await msg.reply_text(f"✅ Bulk balance done for {done} users.")
+        except: await msg.reply_text("Send like:\n123456 5000\n123457 2000")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="add_admin":
+        try:
+            uname=text.replace("@","").lower().strip()
+            conn=db(); conn.execute("INSERT OR REPLACE INTO admins (username, added_by) VALUES (?, ?)", (uname, user.username or "")); conn.commit(); conn.close()
+            await msg.reply_text(f"✅ @{uname} don become admin.")
+        except: await msg.reply_text("Send username without @")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="remove_admin":
+        try:
+            uname=text.replace("@","").lower().strip()
+            conn=db(); conn.execute("DELETE FROM admins WHERE username=?", (uname,)); conn.commit(); conn.close()
+            await msg.reply_text(f"✅ @{uname} don remove from admin.")
+        except: await msg.reply_text("Send username")
+        context.user_data["awaiting"]=None; return
+    if awaiting=="admin_add_log_fast":
+        try:
+            lines=text.strip().split("\n")
+            if len(lines)<2: await msg.reply_text("Send 2 lines:\nCategory | Title | Price | Description\nprofile_link | backend"); return
+            cat,title,price_s,desc=[x.strip() for x in lines[0].split("|")]
+            price=int(price_s.replace(",","").replace("N",""))
+            profile,backend=[x.strip() for x in lines[1].split("|")]
+            conn=db(); cur=conn.cursor(); cur.execute("INSERT INTO log_products (category, title, description, price) VALUES (?, ?, ?, ?)", (cat,title,desc,price)); pid=cur.lastrowid; conn.execute("INSERT INTO log_stock (product_id, profile_link, backend_details, status) VALUES (?, ?, ?, 'available')", (pid,profile,backend)); conn.commit(); conn.close()
+            await msg.reply_text(f"✅ Log added!\n{title} - N{price:,}\nProduct ID: {pid}")
+        except Exception as e: await msg.reply_text("Format error. Send:\nCategory | Title | Price | Description\nprofile | backend\nError: "+str(e)[:100])
+        context.user_data["awaiting"]=None; return
+    if awaiting=="edit_log_backend":
+        try:
+            pid_s, new_backend=text.split("|",1); pid=int(pid_s.strip())
+            conn=db(); conn.execute("UPDATE log_stock SET backend_details=? WHERE product_id=? AND status='available'", (new_backend.strip(), pid)); conn.commit(); conn.close()
+            await msg.reply_text(f"✅ Backend updated for product {pid}")
+        except: await msg.reply_text("Send: ProductID | New Backend")
         context.user_data["awaiting"]=None; return
     if awaiting in ("search_logs","search_country","search_sim_platform","search_boost_platform","search_boost_service"):
-        context.user_data["awaiting"]=None; await msg.reply_text("Got it: "+text+" - Use buttons to pick."); return
-    if awaiting in ("add_balance","remove_balance","edit_balance","check_balance","add_admin","remove_admin","bulk_balance","bulk_price","set_fivesim_rate","set_fivesim_profit","set_globerboost_rate","set_globerboost_profit","admin_add_log_fast","edit_log_backend"):
-        await msg.reply_text("Got it: "+text); context.user_data["awaiting"]=None; return
+        context.user_data["awaiting"]=None; await msg.reply_text("Search: "+text+" - Use buttons to pick."); return
     context.user_data["awaiting"]=None
 def main():
     Thread(target=run_web, daemon=True).start()

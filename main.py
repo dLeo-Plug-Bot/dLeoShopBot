@@ -1,5 +1,5 @@
 import os, sqlite3, logging, requests, uuid, time, math
-from datetime import datetime
+from datetime import datetime, timezone
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 from flask import Flask
@@ -33,7 +33,6 @@ def env_float_multi(names, default):
             try: return float(v)
             except: pass
     return default
-# PRICING - REPLACED AS YOU SAID
 DEFAULT_RATES = {}
 DEFAULT_RATES["FIVESIM_RATE"] = env_float_multi(["FIVESIM_RATE","NUMBER_RATE","NUMBERS_RATE"], 1600)
 DEFAULT_RATES["FIVESIM_PROFIT"] = env_float_multi(["FIVESIM_PROFIT","NUMBER_PROFIT","NUMBERS_PROFIT"], 1000)
@@ -54,6 +53,26 @@ def match_country(query, code, name):
     if q=="uk" and "kingdom" in n: return True
     if q=="usa" and "states" in n: return True
     return False
+COUNTRY_DISPLAY = {"united states":"🇺🇸 USA","united kingdom":"🇬🇧 UK","england":"🇬🇧 UK","gb":"🇬🇧 UK","canada":"🇨🇦 Canada","germany":"🇩🇪 Germany","australia":"🇦🇺 Australia","nigeria":"🇳🇬 Nigeria","india":"🇮🇳 India","brazil":"🇧🇷 Brazil","france":"🇫🇷 France","spain":"🇪🇸 Spain","italy":"🇮🇹 Italy","netherlands":"🇳🇱 Netherlands","poland":"🇵🇱 Poland","ukraine":"🇺🇦 Ukraine","russia":"🇷🇺 Russia","turkey":"🇹🇷 Turkey","indonesia":"🇮🇩 Indonesia","philippines":"🇵🇭 Philippines","vietnam":"🇻🇳 Vietnam","south korea":"🇰🇷 South Korea","japan":"🇯🇵 Japan","china":"🇨🇳 China"}
+def display_country(name):
+    n=str(name).lower().strip()
+    if n in COUNTRY_DISPLAY: return COUNTRY_DISPLAY[n]
+    if "united states" in n: return "🇺🇸 USA"
+    if "united kingdom" in n or n=="england" or n=="uk" or n=="gb": return "🇬🇧 UK"
+    return name
+def display_platform(name):
+    n=str(name).lower()
+    if "whatsapp" in n: return "💬 WhatsApp"
+    if "telegram" in n: return "✈️ Telegram"
+    if "signal" in n: return "🔵 Signal"
+    if "facebook" in n: return "🔵 Facebook"
+    if "instagram" in n: return "📸 Instagram"
+    if "tiktok" in n: return "🎵 TikTok"
+    if "twitter" in n or n.startswith("x ") or n=="x": return "𝕏 X / Twitter"
+    if "youtube" in n: return "▶️ YouTube"
+    if "google" in n: return "🔍 Google"
+    if "gmail" in n: return "📧 Gmail"
+    return name
 def db():
     conn = sqlite3.connect(DB, check_same_thread=False)
     conn.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER DEFAULT 0, spent INTEGER DEFAULT 0, ref_by INTEGER)")
@@ -78,6 +97,7 @@ def set_setting(key,val):
     alias={"NUMBER_RATE":"FIVESIM_RATE","NUMBER_PROFIT":"FIVESIM_PROFIT","BOOST_RATE":"GLOBERBOOST_RATE","BOOST_PROFIT":"GLOBERBOOST_PROFIT"}
     key=alias.get(key,key)
     conn=db(); conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key,str(val))); conn.commit(); conn.close()
+# FORMULA: Provider Price x RATE + PROFIT = Sell Price
 def calc_number_price(p): return int(math.ceil(float(p)*get_setting("FIVESIM_RATE")+get_setting("FIVESIM_PROFIT")))
 def calc_boost_price_for_qty(rate_per_1000,qty):
     base=float(rate_per_1000)*float(qty)/1000.0
@@ -242,6 +262,39 @@ def fetch_platforms(country_code):
             if out: return out
         except Exception as e: logger.error("platforms "+url+" "+str(e))
     return []
+def parse_expires_to_mins(exp_raw):
+    # FIXED: 5sim expires fit be "2026-12-23T10:14:43.398015491Z" or 15 or timestamp - never crash
+    try:
+        if exp_raw is None: return 15
+        if isinstance(exp_raw, (int, float)):
+            if exp_raw > 1000000000:
+                return max(1, int((int(exp_raw) - int(time.time())) // 60)) if exp_raw > int(time.time()) else 15
+            if exp_raw > 1000: return 15
+            return int(exp_raw) if int(exp_raw) > 0 else 15
+        if isinstance(exp_raw, str):
+            s=exp_raw.strip()
+            if not s: return 15
+            try:
+                f=float(s)
+                if f > 1000000000: return 15
+                return int(f) if int(f) > 0 else 15
+            except: pass
+            try:
+                clean=s.replace("Z","+00:00")
+                if "." in clean:
+                    main, rest = clean.split(".", 1)
+                    digits=""
+                    for ch in rest:
+                        if ch.isdigit(): digits+=ch
+                        else: break
+                    clean = main + "." + digits[:6] + "+00:00"
+                dt=datetime.fromisoformat(clean)
+                now_dt=datetime.now(timezone.utc) if dt.tzinfo else datetime.now()
+                diff=(dt - now_dt).total_seconds() if dt.tzinfo else (dt - datetime.now()).total_seconds()
+                return max(1, int(diff//60)) if diff>0 else 15
+            except: return 15
+        return 15
+    except: return 15
 def buy_number(country_code, product):
     prod=str(product).lower().strip()
     urls=[sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+prod, sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+str(product)]
@@ -256,7 +309,9 @@ def buy_number(country_code, product):
             try: d=r.json()
             except: last_err="5sim reply (not JSON): "+txt[:150]; continue
             phone=d.get("phone") or d.get("number")
-            if phone: return True, phone, str(d.get("id") or d.get("order_id")), int(d.get("expires",15)), ""
+            if phone:
+                exp_mins=parse_expires_to_mins(d.get("expires", d.get("expire", 15)))
+                return True, phone, str(d.get("id") or d.get("order_id")), exp_mins, ""
             last_err=str(d.get("message", d.get("error", d)))[:150]
             if "balance" in last_err.lower() or "no " in last_err.lower() or "out" in last_err.lower(): break
         except Exception as e: last_err=str(e)
@@ -480,7 +535,7 @@ async def show_countries_page(update, context, page, query):
     q=update.callback_query; countries=context.user_data.get("sim_countries",[])
     filtered=[(c,n) for c,n in countries if match_country(query, c, n)] if query else countries
     per=8; start=page*per; chunk=filtered[start:start+per]
-    kb=[[InlineKeyboardButton(name, callback_data="num_country_"+str(code))] for code,name in chunk]
+    kb=[[InlineKeyboardButton(display_country(name), callback_data="num_country_"+str(code))] for code,name in chunk]
     nav=[]
     if page>0: nav.append(InlineKeyboardButton("Prev", callback_data="country_page_"+str(page-1)))
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="country_page_"+str(page+1)))
@@ -503,14 +558,14 @@ async def show_platforms_page(update, context, page, query):
     per=8; start=page*per; chunk=filtered[start:start+per]
     kb=[]
     for code,name,prov in chunk:
-        sell=calc_number_price(prov); kb.append([InlineKeyboardButton(name+" - N"+format(sell,","), callback_data="num_prod_"+str(code))])
+        sell=calc_number_price(prov); kb.append([InlineKeyboardButton(display_platform(name)+" - N"+format(sell,","), callback_data="num_prod_"+str(code))])
     nav=[]
     if page>0: nav.append(InlineKeyboardButton("Prev", callback_data="sim_prod_page_"+str(page-1)))
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="sim_prod_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search 🔍", callback_data="search_sim_platform")]); kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
-    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: "+str(cname)+" ("+str(len(filtered))+"):"
-    if query: text="BUY NUMBERS - LIVE\n\n"+str(cname)+"\nSearch: "+query
+    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: "+display_country(cname)+" ("+str(len(filtered))+"):"
+    if query: text="BUY NUMBERS - LIVE\n\n"+display_country(cname)+"\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def buy_sim_number(update, context):
@@ -532,7 +587,7 @@ async def buy_sim_number(update, context):
     try: await notify_all_admins(context.bot, "📞 NEW NUMBER ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nService: "+name+"\nNumber: "+phone+"\nPrice: N"+format(sell,",")+"\nCountry: "+str(country)+"\nOrder ID: "+str(ext_id))
     except: pass
     kb=[[InlineKeyboardButton("Check Code", callback_data="my_numbers")],[InlineKeyboardButton("Home", callback_data="home")]]
-    await q.edit_message_text("Number Assigned! - LIVE 🟢\n\n"+name+"\n"+phone+"\nN"+format(sell,",")+" | "+str(exp)+" mins\n\nBot go DM you when code come.", reply_markup=InlineKeyboardMarkup(kb))
+    await q.edit_message_text("Number Assigned! - LIVE 🟢\n\n"+display_platform(name)+"\n"+phone+"\nN"+format(sell,",")+" | "+str(exp)+" mins\n\nBot go DM you when code come.", reply_markup=InlineKeyboardMarkup(kb))
 async def show_my_numbers(update, context):
     q=update.callback_query; await q.answer(); await check_expired(q.from_user.id)
     conn=db(); rows=conn.execute("SELECT id, number_title, phone, price, status, expires_at, external_id FROM number_orders WHERE user_id=? ORDER BY id DESC LIMIT 5", (q.from_user.id,)).fetchall(); conn.close()
@@ -599,7 +654,7 @@ async def show_boost_platforms_page(update, context, page, query):
     q=update.callback_query; plats=context.user_data.get("boost_platforms",[])
     filtered=[p for p in plats if norm(query) in norm(p)] if query else plats
     per=8; start=page*per; chunk=filtered[start:start+per]
-    kb=[[InlineKeyboardButton(p, callback_data="boost_platform_"+p)] for p in chunk]
+    kb=[[InlineKeyboardButton(display_platform(p), callback_data="boost_platform_"+p)] for p in chunk]
     nav=[]
     if page>0: nav.append(InlineKeyboardButton("Prev", callback_data="boost_plat_page_"+str(page-1)))
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="boost_plat_page_"+str(page+1)))
@@ -715,7 +770,7 @@ async def show_admin(update, context):
 async def show_pricing(update, context):
     q=update.callback_query; await q.answer()
     kb=[[InlineKeyboardButton("Change All Prices (Bulk - 1 Message)", callback_data="bulk_price")],[InlineKeyboardButton("FIVESIM Rate: "+str(get_setting("FIVESIM_RATE")), callback_data="set_fivesim_rate")],[InlineKeyboardButton("FIVESIM Profit: N"+format(int(get_setting("FIVESIM_PROFIT")),","), callback_data="set_fivesim_profit")],[InlineKeyboardButton("GLOBERBOOST Rate: "+str(get_setting("GLOBERBOOST_RATE")), callback_data="set_globerboost_rate")],[InlineKeyboardButton("GLOBERBOOST Profit: N"+format(int(get_setting("GLOBERBOOST_PROFIT")),","), callback_data="set_globerboost_profit")],[InlineKeyboardButton("Back", callback_data="admin")]]
-    await q.edit_message_text("Set Price - Change Anytime ✅\n\nCurrent:\n5sim: x "+str(get_setting("FIVESIM_RATE"))+" + N"+format(int(get_setting("FIVESIM_PROFIT")),",")+"\nGloberboost: x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")+"\n\nTap any button to change that one, or tap Bulk.", reply_markup=InlineKeyboardMarkup(kb))
+    await q.edit_message_text("Set Price - Change Anytime ✅\n\nCurrent:\n5sim: x "+str(get_setting("FIVESIM_RATE"))+" + N"+format(int(get_setting("FIVESIM_PROFIT")),",")+"\nGloberboost: x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")+"\n\nFormula:\n5sim: Provider x RATE + PROFIT = Sell\nGloberboost: Provider per 1k x RATE + PROFIT = Sell per 1k", reply_markup=InlineKeyboardMarkup(kb))
 async def manage_admins(update, context):
     q=update.callback_query
     if not is_super_admin(q.from_user.username): await q.answer("Only Super Admin", show_alert=True); return
@@ -974,7 +1029,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["awaiting"]=None; countries=context.user_data.get("sim_countries",[])
         filtered=[(c,n) for c,n in countries if match_country(text, c, n)]
         if not filtered: await update.message.reply_text("No country: "+text+" - Total: "+str(len(countries))+"\nTry USA, UK, Canada, or tap Next.", reply_markup=main_menu(user)); return
-        kb=[[InlineKeyboardButton(name, callback_data="num_country_"+str(code))] for code,name in filtered[:8]]; kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
+        kb=[[InlineKeyboardButton(display_country(name), callback_data="num_country_"+str(code))] for code,name in filtered[:8]]; kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
         await update.message.reply_text("Search: "+text+" ("+str(len(filtered))+" found)", reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_sim_platform":
         context.user_data["awaiting"]=None; prods=context.user_data.get("sim_prods",[])
@@ -982,14 +1037,14 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not filtered: await update.message.reply_text("No platform: "+text, reply_markup=main_menu(user)); return
         kb=[]
         for code,name,prov in filtered[:8]:
-            sell=calc_number_price(prov); kb.append([InlineKeyboardButton(name+" - N"+format(sell,","), callback_data="num_prod_"+str(code))])
+            sell=calc_number_price(prov); kb.append([InlineKeyboardButton(display_platform(name)+" - N"+format(sell,","), callback_data="num_prod_"+str(code))])
         kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
         await update.message.reply_text("Search: "+text, reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_boost_platform":
         context.user_data["awaiting"]=None; plats=context.user_data.get("boost_platforms",[])
         filtered=[p for p in plats if norm(text) in norm(p)]
         if not filtered: await update.message.reply_text("No platform: "+text, reply_markup=main_menu(user)); return
-        kb=[[InlineKeyboardButton(p, callback_data="boost_platform_"+p)] for p in filtered[:8]]; kb.append([InlineKeyboardButton("Back", callback_data="boost")])
+        kb=[[InlineKeyboardButton(display_platform(p), callback_data="boost_platform_"+p)] for p in filtered[:8]]; kb.append([InlineKeyboardButton("Back", callback_data="boost")])
         await update.message.reply_text("Search: "+text, reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_boost_service":
         context.user_data["awaiting"]=None; services=context.user_data.get("boost_filtered_services",[])

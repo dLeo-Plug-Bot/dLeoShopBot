@@ -200,7 +200,6 @@ def fetch_countries():
         except: pass
     return []
 def fetch_platforms_live(country):
-    # AUTO: LIVE from 5sim
     for url in [sim_base()+"/guest/products/"+str(country)+"/any",sim_base()+"/guest/products/"+str(country)]:
         try:
             r=requests.get(url,headers=sim_headers(),timeout=12)
@@ -210,7 +209,6 @@ def fetch_platforms_live(country):
         except: pass
     return []
 def effective_number_price(country,prod,live_prov_price):
-    # MANUAL wins, else AUTO
     m=get_manual(country,prod)
     if m is not None: return int(m), "manual"
     return calc_number_price(live_prov_price), "auto"
@@ -391,6 +389,9 @@ async def show_buy_numbers(update,context):
         n=norm(x[1])
         if "united states" in n or n in ("usa","us"): return 0
         if "united kingdom" in n or n in ("uk","england","gb"): return 1
+        if "canada" in n: return 2
+        if "germany" in n: return 3
+        if "australia" in n: return 4
         return 99
     countries=sorted(countries,key=tk); context.user_data["sim_countries"]=countries; await show_countries_page(update,context,0,"")
 async def show_countries_page(update,context,page,query):
@@ -421,7 +422,6 @@ async def buy_sim_number(update,context):
     q=update.callback_query; await q.answer(); prod=q.data.replace("num_prod_",""); country=context.user_data.get("sim_country","0"); prods=context.user_data.get("sim_prods",[]); name=prod; prov=0.5
     for c,n,p in prods:
         if c==prod: name=n; prov=p; break
-    # RE-FETCH LIVE at buy second, then apply MANUAL override if set
     fresh=fetch_platforms_live(country)
     for c,n,p in fresh:
         if c==prod: prov=p; name=n; break
@@ -463,9 +463,29 @@ async def cancel_number_cb(update,context):
 async def admin_num_start(update,context):
     q=update.callback_query; await q.answer(); countries=fetch_countries()
     if not countries: await q.edit_message_text("No countries now.",reply_markup=back_home()); return
-    countries=sorted(countries,key=lambda x: 0 if "united states" in norm(x[1]) else 1); context.user_data["admin_num_countries"]=countries; kb=[]
-    for c,n in countries[:12]: kb.append([InlineKeyboardButton(display_country(n),callback_data="admin_num_country_"+str(c))])
-    kb.append([InlineKeyboardButton("View All Manual Prices 📋",callback_data="admin_num_view")]); kb.append([InlineKeyboardButton("Back ⬅️",callback_data="admin")])
+    def tk(x):
+        n=norm(x[1])
+        if "united states" in n or n in ("usa","us"): return 0
+        if "united kingdom" in n or n in ("uk","england","gb"): return 1
+        if "canada" in n: return 2
+        if "germany" in n: return 3
+        if "australia" in n: return 4
+        return 99
+    countries=sorted(countries,key=tk); context.user_data["admin_num_countries"]=countries
+    await admin_num_countries_page(update,context,0,"")
+async def admin_num_countries_page(update,context,page,query):
+    q=update.callback_query; countries=context.user_data.get("admin_num_countries",[])
+    filtered=[(c,n) for c,n in countries if match_country(query,c,n)] if query else countries
+    per=8; chunk=filtered[page*per:(page+1)*per]
+    kb=[[InlineKeyboardButton(display_country(n),callback_data="admin_num_country_"+str(c))] for c,n in chunk]
+    nav=[]
+    if page>0: nav.append(InlineKeyboardButton("Prev",callback_data="admin_num_country_page_"+str(page-1)))
+    if (page+1)*per<len(filtered): nav.append(InlineKeyboardButton("Next",callback_data="admin_num_country_page_"+str(page+1)))
+    if nav: kb.append(nav)
+    kb.append([InlineKeyboardButton("Bulk Manual Price 📝 - Set Many At Once",callback_data="admin_num_bulk")])
+    kb.append([InlineKeyboardButton("Search Country 🔍",callback_data="admin_num_search_country")])
+    kb.append([InlineKeyboardButton("View All Manual Prices 📋",callback_data="admin_num_view")])
+    kb.append([InlineKeyboardButton("Back ⬅️",callback_data="admin")])
     await q.edit_message_text("Set Number Price Manual 💲\n\nStep 1: Select Country\nIf you no set, bot go use AUTO (5sim x Rate + Profit).",reply_markup=InlineKeyboardMarkup(kb))
 async def admin_num_country(update,context,cc):
     q=update.callback_query; countries=context.user_data.get("admin_num_countries",[]) or fetch_countries(); cname=cc
@@ -623,6 +643,9 @@ async def on_callback(update,context):
     elif data=="my_numbers": await show_my_numbers(update,context)
     elif data.startswith("cancel_one_"): await cancel_number_cb(update,context)
     elif data=="admin_num_price": await admin_num_start(update,context)
+    elif data.startswith("admin_num_country_page_"): await admin_num_countries_page(update,context,int(data.replace("admin_num_country_page_","")),"")
+    elif data=="admin_num_search_country": context.user_data["awaiting"]="admin_num_search_country"; await q.answer(); await q.edit_message_text("Type country to set price.\nExample: USA",reply_markup=back_home())
+    elif data=="admin_num_bulk": context.user_data["awaiting"]="admin_num_bulk_manual"; await q.answer(); await q.edit_message_text("Bulk Manual Price 📝\n\nSend like this (one per line):\nUSA | WhatsApp | 3500\nUSA | Telegram | 2100\nUK | Telegram | 1900\n\nType 0 to clear one: USA | WhatsApp | 0",reply_markup=back_home())
     elif data.startswith("admin_num_country_"): await admin_num_country(update,context,data.replace("admin_num_country_",""))
     elif data.startswith("admin_num_prod_"): await admin_num_prod(update,context,data.replace("admin_num_prod_",""))
     elif data=="admin_num_view": await admin_num_view(update,context)
@@ -662,6 +685,31 @@ async def on_message(update,context):
     if not msg or not msg.text: return
     text=msg.text.strip(); user=update.effective_user; get_user(user.id); awaiting=context.user_data.get("awaiting")
     if not awaiting: await msg.reply_text("Tap button below 👇",reply_markup=main_menu(user)); return
+    if awaiting=="admin_num_bulk_manual":
+        lines=[l.strip() for l in text.strip().split("\n") if l.strip()]; countries=fetch_countries(); plat_cache={}; saved=[]; failed=[]
+        for line in lines:
+            try:
+                parts=[x.strip() for x in line.split("|")]
+                if len(parts)!=3: failed.append(line+" -> format no correct, use Country | Platform | Price"); continue
+                c_q,p_q,price_s=parts; price=int(price_s.replace(",","").replace("N",""))
+                c_code=None; c_name=None
+                for c,n in countries:
+                    if match_country(c_q,c,n) or c_q.lower() in n.lower() or n.lower() in c_q.lower(): c_code=c; c_name=n; break
+                if not c_code: failed.append(line+" -> country no find"); continue
+                if c_code not in plat_cache: plat_cache[c_code]=fetch_platforms_live(c_code)
+                p_code=None; p_name=None
+                for pc,pn,prov in plat_cache[c_code]:
+                    if norm(p_q)==norm(pn) or norm(p_q) in norm(pn) or norm(pn) in norm(p_q): p_code=pc; p_name=pn; break
+                if not p_code: failed.append(line+" -> platform no find for "+display_country(c_name)); continue
+                if price==0: delete_manual(c_code,p_code); saved.append(f"{display_country(c_name)} - {p_name} -> cleared to AUTO")
+                else: set_manual(c_code,c_name,p_code,p_name,price); saved.append(f"{display_country(c_name)} - {p_name} = ₦{price:,}")
+            except Exception as e: failed.append(line+" -> "+str(e)[:80])
+        context.user_data["awaiting"]=None; msg_txt="Bulk Manual Done ✅\n\n"
+        if saved: msg_txt+="Saved:\n"+"\n".join(saved)+"\n\n"
+        if failed: msg_txt+="Failed:\n"+"\n".join(failed)+"\n\n"
+        msg_txt+="Buyer go see MANUAL price now (override AUTO)."
+        await msg.reply_text(msg_txt[:4000],reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("View Manual Prices 📋",callback_data="admin_num_view")],[InlineKeyboardButton("Bulk Again 📝",callback_data="admin_num_bulk")],[InlineKeyboardButton("Admin ⚙️",callback_data="admin")]]))
+        return
     if awaiting=="admin_num_price_amount":
         try:
             price=int(text.replace(",","").replace("N",""))
@@ -672,6 +720,10 @@ async def on_message(update,context):
                 set_manual(country,cname,prod,pname,price); context.user_data["awaiting"]=None; await msg.reply_text(f"✅ Saved!\n\n{display_country(cname)} - {pname} = ₦{price:,} (MANUAL)\n\nThis go override AUTO. Buyer go see this price now.",reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Set Another 💲",callback_data="admin_num_price")],[InlineKeyboardButton("View Manual Prices 📋",callback_data="admin_num_view")],[InlineKeyboardButton("Admin ⚙️",callback_data="admin")]]))
         except: await msg.reply_text("Send number only. Example: 3500 (or 0 to clear)",reply_markup=back_home())
         return
+    if awaiting=="admin_num_search_country":
+        context.user_data["awaiting"]=None; countries=context.user_data.get("admin_num_countries",[]); filt=[(c,n) for c,n in countries if text.lower() in n.lower() or match_country(text,c,n)]
+        if not filt: await msg.reply_text("No country match '"+text+"'",reply_markup=back_home()); return
+        kb=[[InlineKeyboardButton(display_country(n),callback_data="admin_num_country_"+str(c))] for c,n in filt[:8]]; kb.append([InlineKeyboardButton("Back ⬅️",callback_data="admin_num_price")]); await msg.reply_text(f"Results for '{text}':",reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_country":
         context.user_data["awaiting"]=None; countries=context.user_data.get("sim_countries",[]); filt=[(c,n) for c,n in countries if text.lower() in n.lower() or match_country(text,c,n)]
         if not filt: await msg.reply_text("No country match '"+text+"'",reply_markup=back_home()); return

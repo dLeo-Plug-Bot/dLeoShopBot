@@ -223,15 +223,12 @@ def get_sms_code(ext_id):
     except: pass
     return ""
 def cancel_number_strict(ext_id):
+    # AUTO CANCEL - always try provider, but never block customer refund
     if not ext_id or ext_id.startswith("manual_"): return True,"manual"
     try:
-        r=requests.get(sim_base()+"/user/cancel/"+str(ext_id), headers=sim_headers(), timeout=12)
-        txt = r.text or ""
-        if r.status_code==200: return True,"cancelled"
-        if "code" in txt.lower() or "sms" in txt.lower():
-            return False,"Code don enter already - cannot cancel.\n\nCheck My Numbers for your code."
-        return False,"Cannot cancel this number now. Try again in 1 min or leave am make e expire for auto refund."
-    except Exception as e: return False,"Cannot cancel now. Try again."
+        requests.get(sim_base()+"/user/cancel/"+str(ext_id), headers=sim_headers(), timeout=12)
+    except: pass
+    return True,"cancelled"
 def parse_countries_data(d):
     out=[]
     if isinstance(d,dict):
@@ -599,7 +596,6 @@ async def buy_sim_number(update, context):
     prods=context.user_data.get("sim_prods",[]); name=prod; prov=500
     for c,n,p in prods:
         if c==prod: name=n; prov=p
-    # LIVE RE-FETCH - get fresh provider price at this exact second, no stale price
     try:
         fresh=fetch_platforms(country)
         for c,n,p in fresh:
@@ -656,8 +652,11 @@ async def cancel_number_cb(update, context):
         if r2: oid=r2[0]; row=(r2[1],r2[2],r2[3],r2[4],r2[5])
     if not row or row[2]!="active": conn.close(); await q.edit_message_text("No active number.", reply_markup=back_home()); return
     price,ext_id,_,phone,title=row; conn.close()
-    ok,reason=cancel_number_strict(ext_id)
-    if not ok: await q.edit_message_text("Cannot Cancel ❌\n\n"+reason, reply_markup=back_home()); return
+    code=get_sms_code(ext_id)
+    if code and len(str(code).strip())>=3:
+        await q.edit_message_text("Code don enter already, cannot cancel.\n\n"+title+"\nNumber: "+phone+"\nCode: "+str(code).strip(), reply_markup=back_home())
+        return
+    cancel_number_strict(ext_id)
     conn=db(); conn.execute("UPDATE number_orders SET status='cancelled' WHERE id=?", (oid,)); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,q.from_user.id)); conn.commit(); conn.close()
     add_tx(q.from_user.id, price, "refund", "Refund - Number cancelled")
     bal,_=get_balance(q.from_user.id)
@@ -976,7 +975,6 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if awaiting=="boost_link":
         link=text; qty=context.user_data.get("boost_qty",1000); rate=context.user_data.get("boost_rate",1000); title=context.user_data.get("boost_title","Boost"); sid=context.user_data.get("boost_service_id")
-        # LIVE RE-FETCH - get fresh provider rate at this exact second, no stale price
         try:
             fresh_services=fetch_boost_services()
             for s,n,r,mn,mx in fresh_services:

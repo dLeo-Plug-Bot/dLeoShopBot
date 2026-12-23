@@ -126,7 +126,7 @@ async def notify_all_admins(bot, text):
     conn.close()
     for cid in ids:
         try:
-            if cid.strip(): await bot.send_message(chat_id=int(cid.strip()), text=text)
+            if cid.strip(): await bot.send_message(chat_id=int(cid.strip()), text=text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")],[InlineKeyboardButton("Home 🏠", callback_data="home")]]))
         except: pass
 def now_ts(): return int(time.time())
 def norm(s): return str(s).lower().strip()
@@ -178,13 +178,13 @@ def get_all_status():
     conn=db(); c=conn.execute("SELECT COUNT(*) FROM log_stock WHERE status='available'").fetchone()[0]; conn.close()
     return "LIVE STOCK STATUS\n\nNumbers: "+get_numbers_status()+"\n\nBoost: "+get_boost_status()+"\n\nLogs: "+str(c)+" logs available\n"
 def get_number_status(ext_id):
-    if not ext_id or ext_id.startswith("manual_"): return "ACTIVE"
+    if not ext_id or str(ext_id).startswith("manual_"): return "ACTIVE"
     try:
         r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=12)
         return str(r.json().get("status","ACTIVE")).upper()
     except: return "ACTIVE"
 def get_sms_code(ext_id):
-    if not ext_id or ext_id.startswith("manual_"): return ""
+    if not ext_id or str(ext_id).startswith("manual_"): return ""
     try:
         r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=12)
         d=r.json()
@@ -222,7 +222,6 @@ def get_sms_code(ext_id):
             if c: return c
     except: pass
     return ""
-# REAL CANCEL - only True if provider really confirms
 def cancel_number_strict(ext_id):
     if not ext_id or str(ext_id).startswith("manual_"):
         return False, "No real order ID - cannot cancel from provider"
@@ -350,7 +349,7 @@ def buy_number(country_code, product):
         except Exception as e: last_err="No number available now - try again"
     return False,None,None,0,last_err or "Out of stock"
 def get_boost_order_status(ext_id):
-    if not ext_id or ext_id.startswith("manual_"): return "In Progress"
+    if not ext_id or str(ext_id).startswith("manual_"): return "In Progress"
     try:
         r=requests.post(GLOBERBOOST_API_URL, data={"key":GLOBERBOOST_API_KEY,"action":"status","order":ext_id}, timeout=12)
         return str(r.json().get("status","In Progress"))
@@ -387,12 +386,14 @@ def buy_boost_real(service_id, link, qty):
         if d.get("order"): return True, str(d["order"]), ""
         return False,None,"Cannot place this boost now - try again. Real reply: "+str(d)[:150]
     except Exception as e: return False,None,"Cannot place this boost now - network error"
+# EVERY MESSAGE MUST HAVE BUTTONS - helpers
 def main_menu(user):
     kb=[[InlineKeyboardButton("BUY LOGS 🪵 - LIVE", callback_data="cat_logs")],[InlineKeyboardButton("BUY NUMBERS 📞 - LIVE", callback_data="buy_numbers")],[InlineKeyboardButton("BOOST 🚀 - LIVE", callback_data="boost")],[InlineKeyboardButton("Wallet 💰", callback_data="wallet"), InlineKeyboardButton("Profile 👤", callback_data="profile")],[InlineKeyboardButton("Referral 🎁", callback_data="referral"), InlineKeyboardButton("Help 🛠️", callback_data="help")]]
     if getattr(user,"username",None) and is_admin(user.username): kb.append([InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")])
     kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
     return InlineKeyboardMarkup(kb)
 def back_home(): return InlineKeyboardMarkup([[InlineKeyboardButton("Back ⬅️", callback_data="home")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+def wallet_kb(): return InlineKeyboardMarkup([[InlineKeyboardButton("Add Funds 💰", callback_data="add_funds")],[InlineKeyboardButton("History 📜", callback_data="history")],[InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")],[InlineKeyboardButton("My Boost 🚀", callback_data="my_boosts")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]])
 def create_payment(uid, amt):
     ref="dleo_"+str(uid)+"_"+uuid.uuid4().hex[:8]
     try:
@@ -431,27 +432,29 @@ def notification_worker(bot):
                 live=get_boost_order_status(ext_id)
                 if live and live.lower()!=old_status.lower():
                     conn2=db(); conn2.execute("UPDATE boost_orders SET status=? WHERE id=?", (live,oid)); conn2.commit(); conn2.close()
-                    msg=""
+                    msg=""; kb=InlineKeyboardMarkup([[InlineKeyboardButton("My Boost 🚀", callback_data="my_boosts")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
                     if live.lower() in ("completed","complete","done"): msg="Boost Completed ✅\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+link
                     elif "partial" in live.lower(): msg="Boost Partial ⚠️\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+link
                     elif "cancel" in live.lower(): msg="Boost Cancelled ❌\n\nService: "+title+"\n\nRefund go show for wallet."
                     if msg:
-                        try: loop.run_until_complete(bot.send_message(chat_id=uid, text=msg))
+                        try: loop.run_until_complete(bot.send_message(chat_id=uid, text=msg, reply_markup=kb))
                         except Exception as e: logger.error(str(e))
             conn=db(); nrows=conn.execute("SELECT id, user_id, number_title, phone, price, status, external_id, notified_code FROM number_orders WHERE status='active'").fetchall(); conn.close()
             for oid,uid,title,phone,price,status,ext_id,ncode in nrows:
                 code=get_sms_code(ext_id)
                 if code and len(str(code).strip())>=3 and not ncode:
                     conn2=db(); conn2.execute("UPDATE number_orders SET notified_code=1 WHERE id=?", (oid,)); conn2.commit(); conn2.close()
-                    try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Order completed! 👍\n\nService: "+title+"\nNumber: `"+phone+"`\nCode: `"+str(code).strip()+"`", parse_mode="Markdown"))
+                    kb2=InlineKeyboardMarkup([[InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+                    try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Order completed! 👍\n\nService: "+title+"\nNumber: `"+phone+"`\nCode: `"+str(code).strip()+"`", parse_mode="Markdown", reply_markup=kb2))
                     except:
-                        try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Order completed! 👍\n\nService: "+title+"\nNumber: "+phone+"\nCode: "+str(code).strip()))
+                        try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Order completed! 👍\n\nService: "+title+"\nNumber: "+phone+"\nCode: "+str(code).strip(), reply_markup=kb2))
                         except Exception as e: logger.error(str(e))
                 live=get_number_status(ext_id)
                 if live in ("EXPIRED","CANCELED","CANCELLED","TIMEOUT"):
                     conn2=db(); conn2.execute("UPDATE number_orders SET status='expired' WHERE id=?", (oid,)); conn2.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,uid)); conn2.commit(); conn2.close()
                     add_tx(uid, price, "refund", "Refund - Number expired")
-                    try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Number Expired ⏰\n\nService: "+title+"\nNumber: "+phone+"\n\nE don expire, no code come.\nN"+format(price,",")+" don refund to your wallet ✅"))
+                    kb3=InlineKeyboardMarkup([[InlineKeyboardButton("Wallet 💰", callback_data="wallet")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+                    try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Number Expired ⏰\n\nService: "+title+"\nNumber: "+phone+"\n\nE don expire, no code come.\nN"+format(price,",")+" don refund to your wallet ✅", reply_markup=kb3))
                     except Exception as e: logger.error(str(e))
             loop.close()
         except Exception as e: logger.error("Worker "+str(e)); time.sleep(60)
@@ -459,7 +462,7 @@ async def error_handler(update, context):
     logger.error(f"Error: {context.error}")
     try:
         if update and update.effective_message:
-            await update.effective_message.reply_text("Small error, try again. Tap Home 🏠")
+            await update.effective_message.reply_text("Small error, try again. Tap Home 🏠", reply_markup=back_home())
     except: pass
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user=update.effective_user; context.user_data["awaiting"]=None
@@ -477,49 +480,41 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except: await q.message.reply_text(text, reply_markup=main_menu(user))
 async def show_wallet(update, context):
     q=update.callback_query; await q.answer(); bal,spent=get_balance(q.from_user.id)
-    kb=[[InlineKeyboardButton("Add Funds 💰", callback_data="add_funds")],[InlineKeyboardButton("History 📜", callback_data="history")],[InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")],[InlineKeyboardButton("My Boost 🚀", callback_data="my_boosts")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]]
-    await q.edit_message_text("Wallet 💰\n\nBalance: N"+format(bal,",")+"\nSpent: N"+format(spent,","), reply_markup=InlineKeyboardMarkup(kb))
+    await q.edit_message_text("Wallet 💰\n\nBalance: N"+format(bal,",")+"\nSpent: N"+format(spent,","), reply_markup=wallet_kb())
 async def show_history(update, context):
     q=update.callback_query; await q.answer()
     conn=db(); rows=conn.execute("SELECT amount, type, note, created_at FROM transactions WHERE user_id=? ORDER BY id DESC LIMIT 10", (q.from_user.id,)).fetchall(); conn.close()
     text="History 📜\n\n"
-    # REAL NUMBER ORDERS IN HISTORY - with number, real status, real code
     conn=db(); nrows=conn.execute("SELECT number_title, phone, price, status, external_id, created_at FROM number_orders WHERE user_id=? ORDER BY id DESC LIMIT 10", (q.from_user.id,)).fetchall(); conn.close()
     if nrows:
         text+="📞 NUMBERS:\n"
         for title,phone,price,status,ext_id,dt in nrows:
-            real_status=status
-            code=""
+            real_status=status; code=""
             if status=="active":
                 code=get_sms_code(ext_id)
-                if code and len(str(code).strip())>=3:
-                    real_status="completed - code received"
+                if code and len(str(code).strip())>=3: real_status="completed - code received"
                 else:
                     live=get_number_status(ext_id)
                     if live in ("EXPIRED","CANCELED","CANCELLED"): real_status=live.lower()
                     else: real_status="active - waiting code"
             code_text=f" | Code: {code}" if code else " | Code: waiting..."
-            if status in ("cancelled","expired"):
-                code_text=""
+            if status in ("cancelled","expired"): code_text=""
             text+=f"{title}\n{phone} | N{price:,} | {real_status}{code_text} | {dt}\n\n"
-    # BOOST ORDERS IN HISTORY - real status, NO cancel
     conn=db(); brows=conn.execute("SELECT title, link, price, qty, status, external_id, created_at FROM boost_orders WHERE user_id=? ORDER BY id DESC LIMIT 10", (q.from_user.id,)).fetchall(); conn.close()
     if brows:
         text+="🚀 BOOSTS:\n"
         for title,link,price,qty,status,ext_id,dt in brows:
             live=get_boost_order_status(ext_id) if ext_id else status
             text+=f"{title}\nQty: {qty} | N{price:,} | {live} | {dt}\nLink: {link}\n\n"
-    # TRANSACTIONS
     if rows:
         text+="💰 TRANSACTIONS:\n"
         for amt,typ,note,dt in rows:
             sign="+" if amt>=0 else ""
             text+=sign+"N"+format(amt,",")+" - "+note+" ("+dt+")\n"
-    if not rows and not nrows and not brows:
-        text+="No history yet."
-    kb=[[InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")],[InlineKeyboardButton("My Boost 🚀", callback_data="my_boosts")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]]
-    try: await q.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
-    except: await q.edit_message_text(text[:4000].replace("`",""), reply_markup=InlineKeyboardMarkup(kb))
+    if not rows and not nrows and not brows: text+="No history yet."
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")],[InlineKeyboardButton("My Boost 🚀", callback_data="my_boosts")],[InlineKeyboardButton("Wallet 💰", callback_data="wallet")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+    try: await q.edit_message_text(text[:4000], reply_markup=kb, parse_mode="Markdown")
+    except: await q.edit_message_text(text[:4000].replace("`",""), reply_markup=kb)
 async def show_profile(update, context):
     q=update.callback_query; await q.answer(); bal,spent=get_balance(q.from_user.id)
     await q.edit_message_text("Profile 👤\n\nID: #"+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\nBalance: N"+format(bal,",")+"\nSpent: N"+format(spent,","), reply_markup=back_home())
@@ -531,8 +526,8 @@ async def show_help(update, context):
     await q.edit_message_text("Help 🛠️\n\n1. Add Funds (Paystack)\n2. Buy LOGS / NUMBERS / BOOST\n3. Instant delivery - LIVE STOCK", reply_markup=back_home())
 async def show_status(update, context):
     q=update.callback_query; await q.answer()
-    kb=[[InlineKeyboardButton("Refresh 🔄", callback_data="live_status")],[InlineKeyboardButton("Back ⬅️", callback_data="admin")]]
-    await q.edit_message_text(get_all_status(), reply_markup=InlineKeyboardMarkup(kb))
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("Refresh 🔄", callback_data="live_status")],[InlineKeyboardButton("Back ⬅️", callback_data="admin")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+    await q.edit_message_text(get_all_status(), reply_markup=kb)
 async def show_category(update, context):
     q=update.callback_query; await q.answer()
     cats=get_log_categories()
@@ -701,7 +696,8 @@ async def cancel_number_cb(update, context):
         return
     ok,reason=cancel_number_strict(ext_id)
     if not ok:
-        await q.edit_message_text("Cannot Cancel ❌\n\n"+reason+"\n\nYour number still active. Try again or wait for expiry for auto refund.", reply_markup=back_home()); return
+        kb=InlineKeyboardMarkup([[InlineKeyboardButton("Try Again ❌", callback_data="cancel_one_"+str(oid))],[InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+        await q.edit_message_text("Cannot Cancel ❌\n\n"+reason+"\n\nYour number still active. Try again or wait for expiry for auto refund.", reply_markup=kb); return
     conn=db(); conn.execute("UPDATE number_orders SET status='cancelled' WHERE id=?", (oid,)); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,q.from_user.id)); conn.commit(); conn.close()
     add_tx(q.from_user.id, price, "refund", "Refund - Number cancelled")
     bal,_=get_balance(q.from_user.id)
@@ -779,8 +775,8 @@ async def buy_boost_cb(update, context):
     for s,n,r,mn,mx in services:
         if str(s)==sid: name=n; rate=r; min_q=mn; max_q=mx
     context.user_data["boost_title"]=name; context.user_data["boost_service_id"]=sid; context.user_data["boost_rate"]=rate; context.user_data["boost_min"]=min_q; context.user_data["boost_max"]=max_q; context.user_data["awaiting"]="boost_quantity"
-    sell_1k=calc_boost_price_for_qty(rate,1000)
-    await q.edit_message_text(name+" - LIVE 🟢\n\nN"+format(sell_1k,",")+" / 1k\nMin: "+str(min_q)+" | Max: "+str(max_q)+"\n\nHow many?\nExample: 5000")
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("Back ⬅️", callback_data="boost")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+    await q.edit_message_text(name+" - LIVE 🟢\n\nN"+format(calc_boost_price_for_qty(rate,1000),",")+" / 1k\nMin: "+str(min_q)+" | Max: "+str(max_q)+"\n\nHow many?\nExample: 5000", reply_markup=kb)
 async def show_my_boosts(update, context):
     q=update.callback_query; await q.answer(); sync_boost(q.from_user.id)
     conn=db(); rows=conn.execute("SELECT id, title, link, price, qty, status, external_id FROM boost_orders WHERE user_id=? ORDER BY id DESC LIMIT 5", (q.from_user.id,)).fetchall(); conn.close()
@@ -789,8 +785,8 @@ async def show_my_boosts(update, context):
     for oid,t,l,p,qty,s,ext_id in rows:
         live=get_boost_order_status(ext_id); show_status=live if live else s
         text+=t+"\n"+str(qty)+" | "+l+"\nN"+format(p,",")+" - "+show_status+"\n\n"
-    kb=[[InlineKeyboardButton("Refresh 🔄", callback_data="my_boosts")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]]
-    await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("Refresh 🔄", callback_data="my_boosts")],[InlineKeyboardButton("Order New 🚀", callback_data="boost")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]])
+    await q.edit_message_text(text, reply_markup=kb)
 async def check_pay_cb(update, context):
     q=update.callback_query; await q.answer(); ref=context.user_data.get("pay_ref")
     if not ref:
@@ -801,14 +797,14 @@ async def check_pay_cb(update, context):
         conn=db(); row=conn.execute("SELECT amount, status FROM payments WHERE ref=?", (ref,)).fetchone()
         if row and row[1]=="pending":
             conn.execute("UPDATE payments SET status='success' WHERE ref=?", (ref,)); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (row[0],q.from_user.id)); conn.commit()
-            bal,_=get_balance(q.from_user.id); await q.edit_message_text("Payment Confirmed! ✅\n\nN"+format(row[0],",")+" added.\nBalance: N"+format(bal,","), reply_markup=back_home()); add_tx(q.from_user.id, row[0], "funding", "Funding via Paystack")
+            bal,_=get_balance(q.from_user.id); await q.edit_message_text("Payment Confirmed! ✅\n\nN"+format(row[0],",")+" added.\nBalance: N"+format(bal,","), reply_markup=wallet_kb()); add_tx(q.from_user.id, row[0], "funding", "Funding via Paystack")
             try: await notify_all_admins(context.bot, "💰 NEW FUNDING\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\nAmount: N"+format(row[0],",")+"\nVia: Paystack")
             except: pass
         else: await q.edit_message_text("Already confirmed.", reply_markup=back_home())
         conn.close()
     else:
-        kb=[[InlineKeyboardButton("Check Again 🔄", callback_data="check_pay")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]]
-        await q.edit_message_text("Not confirmed yet. Wait, tap Check Again.", reply_markup=InlineKeyboardMarkup(kb))
+        kb=InlineKeyboardMarkup([[InlineKeyboardButton("Check Again 🔄", callback_data="check_pay")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]])
+        await q.edit_message_text("Not confirmed yet. Wait, tap Check Again.", reply_markup=kb)
 async def show_all_users(update, context, page=0):
     q=update.callback_query; await q.answer()
     conn=db(); total=conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -905,17 +901,17 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("log_prod_"): await show_log_preview(update, context, data.replace("log_prod_",""))
     elif data.startswith("log_buynow_"): await buy_log_now(update, context, data.replace("log_buynow_",""))
     elif data=="search_logs":
-        context.user_data["awaiting"]="search_logs"; await q.answer(); await q.edit_message_text("Type to search logs.\nExample: facebook")
+        context.user_data["awaiting"]="search_logs"; await q.answer(); await q.edit_message_text("Type to search logs.\nExample: facebook", reply_markup=back_home())
     elif data=="buy_numbers": await show_buy_numbers(update, context)
     elif data.startswith("country_page_"):
         page=int(data.replace("country_page_","")); await show_countries_page(update, context, page, "")
     elif data=="search_country":
-        context.user_data["awaiting"]="search_country"; await q.answer(); await q.edit_message_text("Type country.\nExample: USA or UK")
+        context.user_data["awaiting"]="search_country"; await q.answer(); await q.edit_message_text("Type country.\nExample: USA or UK", reply_markup=back_home())
     elif data.startswith("num_country_"): await show_sim_platforms(update, context, data.replace("num_country_",""))
     elif data.startswith("sim_prod_page_"):
         page=int(data.replace("sim_prod_page_","")); await show_platforms_page(update, context, page, "")
     elif data=="search_sim_platform":
-        context.user_data["awaiting"]="search_sim_platform"; await q.answer(); await q.edit_message_text("Type platform.\nExample: WhatsApp")
+        context.user_data["awaiting"]="search_sim_platform"; await q.answer(); await q.edit_message_text("Type platform.\nExample: WhatsApp", reply_markup=back_home())
     elif data.startswith("num_prod_"): await buy_sim_number(update, context)
     elif data=="my_numbers": await show_my_numbers(update, context)
     elif data=="cancel_number" or data.startswith("cancel_one_"): await cancel_number_cb(update, context)
@@ -923,18 +919,18 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("boost_plat_page_"):
         page=int(data.replace("boost_plat_page_","")); await show_boost_platforms_page(update, context, page, "")
     elif data=="search_boost_platform":
-        context.user_data["awaiting"]="search_boost_platform"; await q.answer(); await q.edit_message_text("Type platform.\nExample: TikTok")
+        context.user_data["awaiting"]="search_boost_platform"; await q.answer(); await q.edit_message_text("Type platform.\nExample: TikTok", reply_markup=back_home())
     elif data.startswith("boost_platform_"): await show_boost_services_for_platform(update, context, data.replace("boost_platform_",""))
     elif data.startswith("boost_service_page_"):
         page=int(data.replace("boost_service_page_","")); await show_boost_services_page(update, context, page, "")
     elif data=="search_boost_service":
-        context.user_data["awaiting"]="search_boost_service"; await q.answer(); await q.edit_message_text("Type service.\nExample: Followers")
+        context.user_data["awaiting"]="search_boost_service"; await q.answer(); await q.edit_message_text("Type service.\nExample: Followers", reply_markup=back_home())
     elif data.startswith("buyboost_"): await buy_boost_cb(update, context)
     elif data=="my_boosts": await show_my_boosts(update, context)
     elif data.startswith("cancel_boost_"):
         await q.answer("Boost cannot be cancelled once e don start.", show_alert=True)
     elif data=="add_funds":
-        context.user_data["awaiting"]="add_funds"; await q.answer(); await q.edit_message_text("How much you wan fund?\nExample: 5000\nMin: 500")
+        context.user_data["awaiting"]="add_funds"; await q.answer(); await q.edit_message_text("How much you wan fund?\nExample: 5000\nMin: 500", reply_markup=back_home())
     elif data=="check_pay": await check_pay_cb(update, context)
     elif data=="admin": await show_admin(update, context)
     elif data=="admin_overview": await show_admin_overview(update, context)
@@ -946,44 +942,91 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data=="manage_users": await manage_users(update, context)
     elif data=="admin_view_logs": await admin_view_logs(update, context)
     elif data=="bulk_balance":
-        context.user_data["awaiting"]="bulk_balance"; await q.answer(); await q.edit_message_text("Bulk Balance - send like this:\nID amount\nExample:\n123456 5000")
+        context.user_data["awaiting"]="bulk_balance"; await q.answer(); await q.edit_message_text("Bulk Balance - send like this:\nID amount\nExample:\n123456 5000", reply_markup=back_home())
     elif data=="bulk_price":
-        context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Send all 4 like this:\nNumbers Rate, Numbers Profit, Boost Rate, Boost Profit\nExample:\n1600 1000 1500 1000")
+        context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Send all 4 like this:\nNumbers Rate, Numbers Profit, Boost Rate, Boost Profit\nExample:\n1600 1000 1500 1000", reply_markup=back_home())
     elif data.startswith("set_"):
-        context.user_data["awaiting"]=data; await q.answer(); await q.edit_message_text("Send new value for "+data)
+        context.user_data["awaiting"]=data; await q.answer(); await q.edit_message_text("Send new value for "+data, reply_markup=back_home())
     elif data=="admin_add_log_fast":
-        context.user_data["awaiting"]="admin_add_log_fast"; await q.answer(); await q.edit_message_text("Send logs like this:\nCategory | Title | Price | Description\nNext line: profile_link | backend")
+        context.user_data["awaiting"]="admin_add_log_fast"; await q.answer(); await q.edit_message_text("Send logs like this:\nCategory | Title | Price | Description\nNext line: profile_link | backend", reply_markup=back_home())
     elif data=="edit_log_backend":
-        context.user_data["awaiting"]="edit_log_backend"; await q.answer(); await q.edit_message_text("Send: ProductID | New Backend")
+        context.user_data["awaiting"]="edit_log_backend"; await q.answer(); await q.edit_message_text("Send: ProductID | New Backend", reply_markup=back_home())
     elif data=="add_admin":
-        context.user_data["awaiting"]="add_admin"; await q.answer(); await q.edit_message_text("Send admin username without @")
+        context.user_data["awaiting"]="add_admin"; await q.answer(); await q.edit_message_text("Send admin username without @", reply_markup=back_home())
     elif data=="remove_admin":
-        context.user_data["awaiting"]="remove_admin"; await q.answer(); await q.edit_message_text("Send admin username to remove")
+        context.user_data["awaiting"]="remove_admin"; await q.answer(); await q.edit_message_text("Send admin username to remove", reply_markup=back_home())
     elif data=="add_balance":
-        context.user_data["awaiting"]="add_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount\nExample: 123456 5000")
+        context.user_data["awaiting"]="add_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount\nExample: 123456 5000", reply_markup=back_home())
     elif data=="remove_balance":
-        context.user_data["awaiting"]="remove_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount")
+        context.user_data["awaiting"]="remove_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount", reply_markup=back_home())
     elif data=="edit_balance":
-        context.user_data["awaiting"]="edit_balance"; await q.answer(); await q.edit_message_text("Send: UserID NewBalance")
+        context.user_data["awaiting"]="edit_balance"; await q.answer(); await q.edit_message_text("Send: UserID NewBalance", reply_markup=back_home())
     elif data=="check_balance":
-        context.user_data["awaiting"]="check_balance"; await q.answer(); await q.edit_message_text("Send UserID")
+        context.user_data["awaiting"]="check_balance"; await q.answer(); await q.edit_message_text("Send UserID", reply_markup=back_home())
 async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg=update.message
     if not msg or not msg.text: return
     text=msg.text.strip(); user=update.effective_user; get_user(user.id)
     awaiting=context.user_data.get("awaiting")
-    if not awaiting: return
+    if not awaiting:
+        await msg.reply_text("Tap button below to continue 👇", reply_markup=main_menu(user)); return
+    # REAL SEARCH - all return real buttons, no dead message
+    if awaiting=="search_boost_service":
+        context.user_data["awaiting"]=None
+        services=context.user_data.get("boost_filtered_services",[]) or context.user_data.get("boost_services",[])
+        filtered=[(s,n,r,mn,mx) for s,n,r,mn,mx in services if text.lower() in n.lower()]
+        if not filtered:
+            await msg.reply_text("No service match '"+text+"'.\nTry: Followers, Likes, Views", reply_markup=back_home()); return
+        kb=[]
+        for sid,name,rate,mn,mx in filtered[:8]:
+            sell=calc_boost_price_for_qty(rate,1000); kb.append([InlineKeyboardButton(f"{name} - N{sell:,} / 1k", callback_data="buyboost_"+str(sid))])
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="boost")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
+        await msg.reply_text(f"Results for '{text}' - tap one:", reply_markup=InlineKeyboardMarkup(kb)); return
+    if awaiting=="search_boost_platform":
+        context.user_data["awaiting"]=None
+        plats=context.user_data.get("boost_platforms",[])
+        filtered=[p for p in plats if text.lower() in p.lower()]
+        if not filtered: await msg.reply_text("No platform match '"+text+"'. Try: TikTok, Instagram", reply_markup=back_home()); return
+        kb=[[InlineKeyboardButton(p, callback_data="boost_platform_"+p)] for p in filtered[:8]]
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="boost")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
+        await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
+    if awaiting=="search_country":
+        context.user_data["awaiting"]=None
+        countries=context.user_data.get("sim_countries",[])
+        filtered=[(c,n) for c,n in countries if text.lower() in n.lower() or text.lower() in c.lower() or match_country(text,c,n)]
+        if not filtered: await msg.reply_text("No country match '"+text+"'. Try: USA, UK", reply_markup=back_home()); return
+        kb=[[InlineKeyboardButton(display_country(n), callback_data="num_country_"+str(c))] for c,n in filtered[:8]]
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
+        await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
+    if awaiting=="search_sim_platform":
+        context.user_data["awaiting"]=None
+        prods=context.user_data.get("sim_prods",[])
+        filtered=[(c,n,p) for c,n,p in prods if text.lower() in n.lower()]
+        if not filtered: await msg.reply_text("No platform match '"+text+"'. Try: WhatsApp, Telegram", reply_markup=back_home()); return
+        kb=[]
+        for code,name,prov in filtered[:8]:
+            sell=calc_number_price(prov); kb.append([InlineKeyboardButton(f"{name} - N{sell:,}", callback_data="num_prod_"+str(code))])
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
+        await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
+    if awaiting=="search_logs":
+        context.user_data["awaiting"]=None
+        cats=get_log_categories()
+        conn=db(); rows=conn.execute("SELECT id, title, price FROM log_products WHERE title LIKE ? OR category LIKE ? ORDER BY id DESC LIMIT 8", ("%"+text+"%","%"+text+"%")).fetchall(); conn.close()
+        if not rows: await msg.reply_text("No log match '"+text+"'. Try: Facebook", reply_markup=back_home()); return
+        kb=[[InlineKeyboardButton(f"{t} - N{p:,}", callback_data="log_prod_"+str(pid))] for pid,t,p in rows]
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="cat_logs")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
+        await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="add_funds":
         try:
             amt=int(text.replace(",","").replace("N",""))
-            if amt<500: await msg.reply_text("Min na N500. Send again."); return
+            if amt<500: await msg.reply_text("Min na N500. Send again.", reply_markup=back_home()); return
             ref,url=create_payment(user.id, amt)
-            if not url: await msg.reply_text("Payment error, try again."); return
+            if not url: await msg.reply_text("Payment error, try again.", reply_markup=back_home()); return
             context.user_data["pay_ref"]=ref
             kb=[[InlineKeyboardButton("Pay Now 💰", url=url)],[InlineKeyboardButton("I Don Pay - Check ✅", callback_data="check_pay")],[InlineKeyboardButton("Back ⬅️", callback_data="home")]]
             await msg.reply_text(f"Pay N{amt:,} here 👇\n\n{url}", reply_markup=InlineKeyboardMarkup(kb))
             context.user_data["awaiting"]=None
-        except: await msg.reply_text("Send number only. Example: 5000")
+        except: await msg.reply_text("Send number only. Example: 5000", reply_markup=back_home())
         return
     if awaiting in ("set_fivesim_rate","set_fivesim_profit","set_globerboost_rate","set_globerboost_profit"):
         try:
@@ -991,22 +1034,27 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             key_map={"set_fivesim_rate":"FIVESIM_RATE","set_fivesim_profit":"FIVESIM_PROFIT","set_globerboost_rate":"GLOBERBOOST_RATE","set_globerboost_profit":"GLOBERBOOST_PROFIT"}
             nice={"set_fivesim_rate":"Numbers Rate","set_fivesim_profit":"Numbers Profit","set_globerboost_rate":"Boost Rate","set_globerboost_profit":"Boost Profit"}
             set_setting(key_map[awaiting], val)
-            await msg.reply_text(f"✅ Saved! {nice[awaiting]} = {val}\n\nNew price go show for users now.")
-        except: await msg.reply_text("Send number only. Example: 1600")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Set Price 💲", callback_data="admin_pricing")],[InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Saved! {nice[awaiting]} = {val}\n\nNew price go show for users now.", reply_markup=kb)
+        except: await msg.reply_text("Send number only. Example: 1600", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="bulk_price":
         try:
             parts=text.replace(","," ").split()
-            if len(parts)!=4: await msg.reply_text("Send 4 numbers like this:\n1600 1000 1500 1000"); return
+            if len(parts)!=4: await msg.reply_text("Send 4 numbers like this:\n1600 1000 1500 1000", reply_markup=back_home()); return
             set_setting("FIVESIM_RATE", float(parts[0])); set_setting("FIVESIM_PROFIT", float(parts[1])); set_setting("GLOBERBOOST_RATE", float(parts[2])); set_setting("GLOBERBOOST_PROFIT", float(parts[3]))
-            await msg.reply_text(f"✅ Bulk price saved!\nNumbers: x{parts[0]} + N{parts[1]}\nBoost: x{parts[2]} + N{parts[3]}")
-        except: await msg.reply_text("Send 4 numbers. Example: 1600 1000 1500 1000")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Bulk price saved!\nNumbers: x{parts[0]} + N{parts[1]}\nBoost: x{parts[2]} + N{parts[3]}", reply_markup=kb)
+        except: await msg.reply_text("Send 4 numbers. Example: 1600 1000 1500 1000", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="boost_quantity":
         try:
-            qty=int(text.replace(",","")); context.user_data["boost_qty"]=qty; context.user_data["awaiting"]="boost_link"
-            await msg.reply_text("Send your link now. Example: https://tiktok.com/@yourname")
-        except: await msg.reply_text("Send number only. Example: 5000")
+            qty=int(text.replace(",","")); min_q=context.user_data.get("boost_min",10); max_q=context.user_data.get("boost_max",10000)
+            if qty<min_q: await msg.reply_text(f"Min na {min_q}. Send again.", reply_markup=back_home()); return
+            if qty>max_q: await msg.reply_text(f"Max na {max_q}. Send again.", reply_markup=back_home()); return
+            context.user_data["boost_qty"]=qty; context.user_data["awaiting"]="boost_link"
+            await msg.reply_text("Send your link now. Example: https://tiktok.com/@yourname", reply_markup=back_home())
+        except: await msg.reply_text("Send number only. Example: 5000", reply_markup=back_home())
         return
     if awaiting=="boost_link":
         link=text; qty=context.user_data.get("boost_qty",1000); rate=context.user_data.get("boost_rate",1000); title=context.user_data.get("boost_title","Boost"); sid=context.user_data.get("boost_service_id")
@@ -1016,40 +1064,49 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if str(s)==str(sid): rate=r; title=n; break
         except: pass
         price=calc_boost_price_for_qty(rate, qty); bal,_=get_balance(user.id)
-        if bal<price: await msg.reply_text(f"Money no reach. Need N{price:,} Balance: N{bal:,}"); context.user_data["awaiting"]=None; return
+        if bal<price:
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Add Funds 💰", callback_data="add_funds")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"Money no reach. Need N{price:,} Balance: N{bal:,}", reply_markup=kb); context.user_data["awaiting"]=None; return
         ok,ext_id,err=buy_boost_real(sid, link, qty)
-        if not ok: await msg.reply_text("Failed: "+str(err)+"\nNo money deducted."); context.user_data["awaiting"]=None; return
+        if not ok:
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Try Again 🚀", callback_data="boost")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text("Failed: "+str(err)+"\nNo money deducted.", reply_markup=kb); context.user_data["awaiting"]=None; return
         conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (price,price,user.id))
         conn.execute("INSERT INTO boost_orders (user_id, title, link, price, qty, status, external_id, created_at) VALUES (?, ?, ?, ?, ?, 'processing', ?, ?)", (user.id, title, link, price, qty, ext_id, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
         add_tx(user.id, -price, "purchase", "Bought "+title)
-        await msg.reply_text(f"Boost Ordered ✅\n\n{title}\nQty: {qty}\nLink: {link}\nPrice: N{price:,}\nOrder ID: {ext_id}\n\nYour boost don start. E dey process now.")
+        kb=InlineKeyboardMarkup([[InlineKeyboardButton("My Boost 🚀", callback_data="my_boosts")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+        await msg.reply_text(f"Boost Ordered ✅\n\n{title}\nQty: {qty}\nLink: {link}\nPrice: N{price:,}\nOrder ID: {ext_id}\n\nYour boost don start. E dey process now.", reply_markup=kb)
         context.user_data["awaiting"]=None; return
     if awaiting=="add_balance":
         try:
             uid_s, amt_s=text.replace(","," ").split(); uid=int(uid_s); amt=int(amt_s)
             conn=db(); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close(); add_tx(uid, amt, "funding", "Admin add balance")
-            await msg.reply_text(f"✅ Added N{amt:,} to {uid}. New balance: N{get_balance(uid)[0]:,}")
-        except: await msg.reply_text("Send: UserID Amount\nExample: 123456 5000")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Manage Users 👥", callback_data="manage_users")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Added N{amt:,} to {uid}. New balance: N{get_balance(uid)[0]:,}", reply_markup=kb)
+        except: await msg.reply_text("Send: UserID Amount\nExample: 123456 5000", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="remove_balance":
         try:
             uid_s, amt_s=text.replace(","," ").split(); uid=int(uid_s); amt=int(amt_s)
             conn=db(); conn.execute("UPDATE users SET balance = balance - ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close()
-            await msg.reply_text(f"✅ Removed N{amt:,} from {uid}. New balance: N{get_balance(uid)[0]:,}")
-        except: await msg.reply_text("Send: UserID Amount")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Manage Users 👥", callback_data="manage_users")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Removed N{amt:,} from {uid}. New balance: N{get_balance(uid)[0]:,}", reply_markup=kb)
+        except: await msg.reply_text("Send: UserID Amount", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="edit_balance":
         try:
             uid_s, amt_s=text.replace(","," ").split(); uid=int(uid_s); amt=int(amt_s)
             conn=db(); conn.execute("UPDATE users SET balance = ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close()
-            await msg.reply_text(f"✅ Balance for {uid} set to N{amt:,}")
-        except: await msg.reply_text("Send: UserID NewBalance")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Manage Users 👥", callback_data="manage_users")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Balance for {uid} set to N{amt:,}", reply_markup=kb)
+        except: await msg.reply_text("Send: UserID NewBalance", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="check_balance":
         try:
             uid=int(text.strip()); bal,spent=get_balance(uid)
-            await msg.reply_text(f"User {uid}\nBalance: N{bal:,}\nSpent: N{spent:,}")
-        except: await msg.reply_text("Send UserID only")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Manage Users 👥", callback_data="manage_users")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"User {uid}\nBalance: N{bal:,}\nSpent: N{spent:,}", reply_markup=kb)
+        except: await msg.reply_text("Send UserID only", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="bulk_balance":
         try:
@@ -1059,44 +1116,48 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if len(parts)!=2: continue
                 uid=int(parts[0]); amt=int(parts[1])
                 conn=db(); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (amt,uid)); conn.commit(); conn.close(); done+=1
-            await msg.reply_text(f"✅ Bulk balance done for {done} users.")
-        except: await msg.reply_text("Send like:\n123456 5000\n123457 2000")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("View All Users 👥", callback_data="view_all_users")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Bulk balance done for {done} users.", reply_markup=kb)
+        except: await msg.reply_text("Send like:\n123456 5000\n123457 2000", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="add_admin":
         try:
             uname=text.replace("@","").lower().strip()
             conn=db(); conn.execute("INSERT OR REPLACE INTO admins (username, added_by) VALUES (?, ?)", (uname, user.username or "")); conn.commit(); conn.close()
-            await msg.reply_text(f"✅ @{uname} don become admin.")
-        except: await msg.reply_text("Send username without @")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Manage Admins ⚙️", callback_data="manage_admins")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ @{uname} don become admin.", reply_markup=kb)
+        except: await msg.reply_text("Send username without @", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="remove_admin":
         try:
             uname=text.replace("@","").lower().strip()
             conn=db(); conn.execute("DELETE FROM admins WHERE username=?", (uname,)); conn.commit(); conn.close()
-            await msg.reply_text(f"✅ @{uname} don remove from admin.")
-        except: await msg.reply_text("Send username")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Manage Admins ⚙️", callback_data="manage_admins")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ @{uname} don remove from admin.", reply_markup=kb)
+        except: await msg.reply_text("Send username", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="admin_add_log_fast":
         try:
             lines=text.strip().split("\n")
-            if len(lines)<2: await msg.reply_text("Send 2 lines:\nCategory | Title | Price | Description\nprofile_link | backend"); return
+            if len(lines)<2: await msg.reply_text("Send 2 lines:\nCategory | Title | Price | Description\nprofile_link | backend", reply_markup=back_home()); return
             cat,title,price_s,desc=[x.strip() for x in lines[0].split("|")]
             price=int(price_s.replace(",","").replace("N",""))
             profile,backend=[x.strip() for x in lines[1].split("|")]
             conn=db(); cur=conn.cursor(); cur.execute("INSERT INTO log_products (category, title, description, price) VALUES (?, ?, ?, ?)", (cat,title,desc,price)); pid=cur.lastrowid; conn.execute("INSERT INTO log_stock (product_id, profile_link, backend_details, status) VALUES (?, ?, ?, 'available')", (pid,profile,backend)); conn.commit(); conn.close()
-            await msg.reply_text(f"✅ Log added!\n{title} - N{price:,}\nProduct ID: {pid}")
-        except Exception as e: await msg.reply_text("Format error. Send:\nCategory | Title | Price | Description\nprofile | backend")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("View Logs 📦", callback_data="admin_view_logs")],[InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Log added!\n{title} - N{price:,}\nProduct ID: {pid}", reply_markup=kb)
+        except Exception as e: await msg.reply_text("Format error. Send:\nCategory | Title | Price | Description\nprofile | backend", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
     if awaiting=="edit_log_backend":
         try:
             pid_s, new_backend=text.split("|",1); pid=int(pid_s.strip())
             conn=db(); conn.execute("UPDATE log_stock SET backend_details=? WHERE product_id=? AND status='available'", (new_backend.strip(), pid)); conn.commit(); conn.close()
-            await msg.reply_text(f"✅ Backend updated for product {pid}")
-        except: await msg.reply_text("Send: ProductID | New Backend")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("View Logs 📦", callback_data="admin_view_logs")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Backend updated for product {pid}", reply_markup=kb)
+        except: await msg.reply_text("Send: ProductID | New Backend", reply_markup=back_home())
         context.user_data["awaiting"]=None; return
-    if awaiting in ("search_logs","search_country","search_sim_platform","search_boost_platform","search_boost_service"):
-        context.user_data["awaiting"]=None; await msg.reply_text("Search: "+text+" - Use buttons to pick."); return
     context.user_data["awaiting"]=None
+    await msg.reply_text("Tap button below 👇", reply_markup=main_menu(user))
 def main():
     Thread(target=run_web, daemon=True).start()
     if not BOT_TOKEN:

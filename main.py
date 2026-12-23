@@ -28,8 +28,6 @@ NUMBERS_API_URL = get_env("NUMBERS_API_URL", "SUJAN_NUMBERS_API_URL")
 NUMBERS_API_KEY = get_env("NUMBERS_API_KEY", "SUJAN_NUMBERS_API_KEY")
 BOOST_API_URL = get_env("BOOST_API_URL", "SUJAN_BOOST_API_URL")
 BOOST_API_KEY = get_env("BOOST_API_KEY", "SUJAN_BOOST_API_KEY")
-LOGS_SOURCE_URL = get_env("SUJAN_LOGS_API_URL", "LOGS_SOURCE_URL", "SUJAN_LOGS_URL")
-SUJAN_LOGS_API_KEY = get_env("SUJAN_LOGS_API_KEY", "LOGS_API_KEY")
 BOT_USERNAME = get_env("BOT_USERNAME") or "TheLeoPlug"
 
 def env_float_multi(names, default):
@@ -45,7 +43,6 @@ DEFAULT_RATES["NUMBER_RATE"] = env_float_multi(["NUMBER_RATE","NUMBERS_RATE"], 1
 DEFAULT_RATES["NUMBER_PROFIT"] = env_float_multi(["NUMBER_PROFIT","NUMBERS_PROFIT"], 200)
 DEFAULT_RATES["BOOST_RATE"] = env_float_multi(["BOOST_RATE"], 1.5)
 DEFAULT_RATES["BOOST_PROFIT"] = env_float_multi(["BOOST_PROFIT"], 300)
-DEFAULT_RATES["LOGS_PROFIT"] = env_float_multi(["LOGS_PROFIT","SUJAN_LOGS_PROFIT","SUJAN_PROFIT"], 500)
 TOP_BOOST_PLATFORMS = ["TikTok","Instagram","Facebook","X"]
 TOP_COUNTRIES = ["USA","UK","Canada","Germany","Australia"]
 TOP_SIM_PLATFORMS = ["WhatsApp","Telegram","Signal","Facebook","TikTok","Instagram"]
@@ -54,13 +51,11 @@ def db():
     conn = sqlite3.connect(DB, check_same_thread=False)
     conn.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER DEFAULT 0, spent INTEGER DEFAULT 0, ref_by INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, added_by TEXT)")
-    conn.execute("CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, title TEXT, price INTEGER, details TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS payments (ref TEXT PRIMARY KEY, user_id INTEGER, amount INTEGER, status TEXT DEFAULT 'pending')")
     conn.execute("CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, type TEXT, note TEXT, created_at TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS number_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, number_title TEXT, phone TEXT, price INTEGER, status TEXT DEFAULT 'active', expires_at INTEGER, external_id TEXT, created_at TEXT, notified_code INTEGER DEFAULT 0, notified_expired INTEGER DEFAULT 0)")
     conn.execute("CREATE TABLE IF NOT EXISTS boost_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, link TEXT, price INTEGER, qty INTEGER DEFAULT 1000, status TEXT DEFAULT 'processing', external_id TEXT, created_at TEXT, notified INTEGER DEFAULT 0)")
-    conn.execute("CREATE TABLE IF NOT EXISTS log_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, price INTEGER, details TEXT, created_at TEXT)")
     conn.commit(); return conn
 
 def get_setting(key):
@@ -75,7 +70,6 @@ def calc_number_price(p): return int(math.ceil(float(p)*get_setting("NUMBER_RATE
 def calc_boost_price_for_qty(rate_per_1000,qty):
     base=float(rate_per_1000)*float(qty)/1000.0
     return int(math.ceil(base*get_setting("BOOST_RATE")+get_setting("BOOST_PROFIT")))
-def calc_log_price(p): return int(math.ceil(float(p)+get_setting("LOGS_PROFIT")))
 def is_super_admin(u): return bool(u) and u.lower()==SUPER_ADMIN
 def is_admin(u):
     if not u: return False
@@ -104,97 +98,34 @@ def order_top(items, top_list, get_name):
     rest=[it for it in items if id(it) not in used]
     return top+rest
 
-def sujan_headers():
-    h={"Accept":"application/json","Content-Type":"application/json"}
-    if SUJAN_LOGS_API_KEY: h["Authorization"]="Bearer "+SUJAN_LOGS_API_KEY
-    return h
-def sujan_bases():
-    bases=["https://api.sujanlogsmarketplace.com/v1","https://api.sujanlogsmarketplace.com/api/v1","https://sujanlogsmarketplace.com/api/v1"]
-    if LOGS_SOURCE_URL:
-        b=LOGS_SOURCE_URL.rstrip("/")
-        if "dashboard" in b: b="https://api.sujanlogsmarketplace.com/v1"
-        if b.endswith("/api"): b=b+"/v1"
-        if b not in bases: bases.append(b)
-    return bases
-def sujan_get(path):
-    for base in sujan_bases():
-        try:
-            url=base+path
-            r=requests.get(url, headers=sujan_headers(), timeout=12)
-            logger.info("TRY "+url+" -> "+str(r.status_code))
-            if r.status_code==200: return r
-        except Exception as e: logger.error("TRY FAIL "+str(e))
-    return None
-def sujan_price_to_naira(x):
-    if x is None: return 0.0
-    try: v=float(x)
-    except: return 0.0
-    if v>=10000: return v/100.0
-    return v
-def debug_logs_full():
-    lines=[]; key=SUJAN_LOGS_API_KEY or ""
-    lines.append("LOGS SOURCE: "+("SET" if LOGS_SOURCE_URL else "NOT SET"))
-    lines.append("KEY LEN: "+str(len(key)))
-    if key:
-        lines.append("KEY START: "+key[:6]+"...")
-        lines.append("KEY END: ..."+key[-4:])
-        lines.append("HAS SPACE: "+str(" " in key))
-        lines.append("HAS QUOTE: "+str('"' in key or "'" in key))
-    else: lines.append("KEY: EMPTY")
-    tests=[
-        ("Test 1","https://api.sujanlogsmarketplace.com/v1/balance",{"Authorization":"Bearer "+key,"Accept":"application/json","Content-Type":"application/json"}),
-        ("Test 2","https://api.sujanlogsmarketplace.com/v1/balance",{"X-Api-Key":key,"Accept":"application/json"}),
-        ("Test 3","https://api.sujanlogsmarketplace.com/v1/products?page=1&per_page=1",{"Authorization":"Bearer "+key,"Accept":"application/json"}),
-        ("Test 4","https://api.sujanlogsmarketplace.com/v1/user/balance",{"Authorization":"Bearer "+key,"Accept":"application/json"}),
-        ("Test 5","https://api.sujanlogsmarketplace.com/v1/wallet",{"Authorization":"Bearer "+key,"Accept":"application/json"}),
-    ]
-    for name,url,headers in tests:
-        try:
-            r=requests.get(url, headers=headers, timeout=12)
-            lines.append("\n--- "+name+" ---\nSTATUS: "+str(r.status_code)+"\nBODY: "+r.text[:400])
-        except Exception as e: lines.append("\n--- "+name+" --- ERROR: "+str(e))
-    return "\n".join(lines)
-
-def get_5sim_status():
-    if not NUMBERS_API_URL or not NUMBERS_API_KEY: return "OFF - No Key"
+def get_numbers_status():
+    if not NUMBERS_API_URL or not NUMBERS_API_KEY: return "OFF"
     try:
         r=requests.get(NUMBERS_API_URL.rstrip("/")+"/user/profile", headers={"Authorization":"Bearer "+NUMBERS_API_KEY}, timeout=12)
         if r.status_code==200:
             d=r.json(); return "ONLINE - Balance: "+str(d.get("balance", d.get("Balance","")))
         return "ONLINE - Code "+str(r.status_code)
     except Exception as e: return "OFF - "+str(e)[:60]
-def get_globerboost_status():
-    if not BOOST_API_URL or not BOOST_API_KEY: return "OFF - No Key"
+def get_boost_status():
+    if not BOOST_API_URL or not BOOST_API_KEY: return "OFF"
     try:
         r=requests.post(BOOST_API_URL, data={"key":BOOST_API_KEY,"action":"balance"}, timeout=12)
         d=r.json()
         if "balance" in d: return "ONLINE - Balance: "+str(d["balance"])
         return "ONLINE"
     except Exception as e: return "OFF - "+str(e)[:60]
-def get_sujan_status():
-    if not LOGS_SOURCE_URL or not SUJAN_LOGS_API_KEY: return "OFF - No Key"
-    r=sujan_get("/balance")
-    if r is not None:
-        try:
-            d=r.json(); bal=d.get("balance","")
-            if isinstance(d,dict) and "data" in d and isinstance(d["data"],dict): bal=d["data"].get("balance",bal)
-            return "ONLINE - Balance: "+str(bal)
-        except: return "ONLINE - 200 OK"
-    r2=sujan_get("/products?page=1&per_page=1")
-    if r2 is not None: return "ONLINE - 200 OK"
-    return "Code 406 - Send /debug for reason"
-def get_all_live_status():
-    return "STATUS\n\nNumbers: "+get_5sim_status()+"\n\nBoost: "+get_globerboost_status()+"\n\nLogs: "+get_sujan_status()+"\n"
+def get_all_status():
+    return "LIVE STOCK STATUS\n\nNumbers: "+get_numbers_status()+"\n\nBoost: "+get_boost_status()+"\n"
 
 def sim_base(): return NUMBERS_API_URL.rstrip("/")
 def sim_headers(): return {"Authorization":"Bearer "+NUMBERS_API_KEY,"Accept":"application/json"}
-def get_5sim_number_live_status(ext_id):
+def get_number_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return "ACTIVE"
     try:
         r=requests.get(sim_base()+"/user/check/"+str(ext_id), headers=sim_headers(), timeout=10)
         return str(r.json().get("status","ACTIVE")).upper()
     except: return "ACTIVE"
-def get_5sim_sms_code(ext_id):
+def get_sms_code(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return ""
     try:
         r=requests.get(sim_base()+"/user/sms/"+str(ext_id), headers=sim_headers(), timeout=10)
@@ -207,33 +138,33 @@ def get_5sim_sms_code(ext_id):
         if isinstance(d,dict) and d.get("code"): return str(d["code"])
     except: pass
     return ""
-def cancel_5sim_number_strict(ext_id):
+def cancel_number_strict(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return True,"manual"
-    code=get_5sim_sms_code(ext_id); live=get_5sim_number_live_status(ext_id)
+    code=get_sms_code(ext_id); live=get_number_status(ext_id)
     if live in ("SMS_RECEIVED","RECEIVED","BANNED") or code: return False,"Code already received - cannot cancel"
     try:
         r=requests.get(sim_base()+"/user/cancel/"+str(ext_id), headers=sim_headers(), timeout=10)
         if r.status_code==200: return True,"cancelled"
         return False,"Cannot cancel this number"
     except Exception as e: return False,"Error - "+str(e)[:60]
-def sync_number_live(user_id):
+def sync_number(user_id):
     conn=db(); rows=conn.execute("SELECT id, price, external_id FROM number_orders WHERE user_id=? AND status='active'", (user_id,)).fetchall()
     for oid,price,ext_id in rows:
-        live=get_5sim_number_live_status(ext_id)
+        live=get_number_status(ext_id)
         if live in ("EXPIRED","CANCELED","CANCELLED","TIMEOUT"):
             conn.execute("UPDATE number_orders SET status='expired' WHERE id=?", (oid,))
             conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,user_id)); conn.commit()
             add_tx(user_id,price,"refund","Refund - Number expired")
     conn.close()
 
-def get_boost_live_status(ext_id):
+def get_boost_order_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return "In Progress"
     try:
         r=requests.post(BOOST_API_URL, data={"key":BOOST_API_KEY,"action":"status","order":ext_id}, timeout=10)
         return str(r.json().get("status","In Progress"))
     except: return "In Progress"
 def cancel_boost_strict(ext_id):
-    live=get_boost_live_status(ext_id)
+    live=get_boost_order_status(ext_id)
     if live.lower() in ("completed","complete","done"): return False,"Boost already completed - cannot cancel"
     try:
         r=requests.post(BOOST_API_URL, data={"key":BOOST_API_KEY,"action":"cancel","order":ext_id}, timeout=10)
@@ -241,15 +172,15 @@ def cancel_boost_strict(ext_id):
         if d.get("cancel") or d.get("status")=="cancelled": return True,"cancelled"
         return False,"This boost cannot be cancelled"
     except Exception as e: return False,"Error - "+str(e)[:60]
-def sync_boost_live(user_id):
+def sync_boost(user_id):
     conn=db(); rows=conn.execute("SELECT id, status, external_id FROM boost_orders WHERE user_id=? AND status='processing'", (user_id,)).fetchall()
     for oid,old,ext_id in rows:
-        live=get_boost_live_status(ext_id)
+        live=get_boost_order_status(ext_id)
         if live and live.lower()!=old.lower():
             conn.execute("UPDATE boost_orders SET status=? WHERE id=?", (live,oid)); conn.commit()
     conn.close()
 
-def fetch_5sim_countries():
+def fetch_countries():
     try:
         r=requests.get(sim_base()+"/guest/countries", headers=sim_headers(), timeout=12)
         d=r.json(); out=[]
@@ -264,7 +195,7 @@ def fetch_5sim_countries():
             if out: return out
     except Exception as e: logger.error(str(e))
     return []
-def fetch_5sim_products(country_code):
+def fetch_platforms(country_code):
     try:
         r=requests.get(sim_base()+"/guest/products/"+str(country_code), headers=sim_headers(), timeout=12)
         d=r.json(); out=[]
@@ -279,15 +210,15 @@ def fetch_5sim_products(country_code):
             if out: return out
     except Exception as e: logger.error(str(e))
     return []
-def buy_5sim_number(country_code, product):
+def buy_number(country_code, product):
     try:
         r=requests.get(sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+str(product), headers=sim_headers(), timeout=15)
         d=r.json(); phone=d.get("phone") or d.get("number")
         if phone: return True, phone, str(d.get("id") or d.get("order_id")), int(d.get("expires",15)), ""
     except Exception as e: logger.error(str(e)); return False,None,None,0,str(e)
-    return False,None,None,0,"Out of stock"
+    return False,None,None,0,"Out of stock - LIVE stock empty"
 
-def fetch_globerboost_services():
+def fetch_boost_services():
     try:
         r=requests.post(BOOST_API_URL, data={"key":BOOST_API_KEY,"action":"services"}, timeout=15)
         d=r.json(); out=[]
@@ -305,7 +236,7 @@ def fetch_globerboost_services():
             return out
     except Exception as e: logger.error(str(e))
     return []
-def buy_globerboost_real(service_id, link, qty):
+def buy_boost_real(service_id, link, qty):
     try:
         r=requests.post(BOOST_API_URL, data={"key":BOOST_API_KEY,"action":"add","service":service_id,"link":link,"quantity":qty}, timeout=15)
         d=r.json(); logger.info("ADD: "+str(d))
@@ -313,100 +244,8 @@ def buy_globerboost_real(service_id, link, qty):
         return False,None,str(d.get("error",d))
     except Exception as e: return False,None,str(e)
 
-def fetch_sujan_products():
-    r=sujan_get("/products?page=1&per_page=100")
-    if r is None: return []
-    try:
-        d=r.json(); items=d
-        if isinstance(d,dict):
-            if "data" in d:
-                items=d["data"]
-                if isinstance(items,dict) and "products" in items: items=items["products"]
-            elif "products" in d: items=d["products"]
-        out=[]
-        if isinstance(items,list):
-            for x in items:
-                if not isinstance(x,dict): continue
-                pid=str(x.get("id", x.get("product_id","")))
-                name=str(x.get("name", x.get("title", x.get("product_name",""))))
-                platform=str(x.get("platform", x.get("platform_name","Other")))
-                category=str(x.get("category", x.get("subcategory", x.get("type",platform))))
-                desc=str(x.get("description", x.get("details","")))
-                raw=x.get("price_minor", x.get("price", x.get("unit_price", x.get("reseller_price",0))))
-                prov_price=sujan_price_to_naira(raw)
-                stock=x.get("stock", x.get("available_stock",0))
-                if isinstance(stock,dict): stock=stock.get("available",0)
-                try: stock=int(stock or 0)
-                except: stock=0
-                out.append({"id":pid,"name":name,"platform":platform,"category":category,"desc":desc,"price":prov_price,"stock":stock})
-        return out
-    except Exception as e: logger.error(str(e)); return []
-def fetch_sujan_stock(product_id):
-    r=sujan_get("/products/"+str(product_id)+"/stock")
-    if r is None: return []
-    try:
-        d=r.json(); data=d
-        if isinstance(d,dict) and "data" in d: data=d["data"]
-        options=[]
-        if isinstance(data,dict): options=data.get("options", data.get("accounts", data.get("stock",[])))
-        elif isinstance(data,list): options=data
-        out=[]
-        for o in options:
-            if isinstance(o,dict):
-                oid=str(o.get("id", o.get("inventory_item_id", o.get("account_id",""))))
-                pub=o.get("public_data", o.get("preview",o))
-                if isinstance(pub,dict):
-                    preview=""
-                    if pub.get("location"): preview+=str(pub.get("location"))+" | "
-                    if pub.get("year"): preview+="Year: "+str(pub.get("year"))+" | "
-                    if pub.get("profile_url"): preview+=str(pub.get("profile_url"))
-                    if not preview: preview=str(pub)[:80]
-                else: preview=str(pub)[:100]
-                out.append((oid,preview))
-        return out
-    except: return []
-def buy_sujan_single_order(product_id, inventory_item_id):
-    try:
-        payload={}
-        try: payload["product_id"]=int(product_id)
-        except: payload["product_id"]=product_id
-        if inventory_item_id:
-            try: payload["inventory_item_ids"]=[int(inventory_item_id)]
-            except: payload["inventory_item_ids"]=[inventory_item_id]
-        else: payload["quantity"]=1
-        resp=None
-        for base in sujan_bases():
-            try:
-                url=base+"/orders"
-                r=requests.post(url, headers=sujan_headers(), json=payload, timeout=20)
-                logger.info("ORDER TRY "+url+" -> "+str(r.status_code))
-                resp=r
-                if r.status_code in (200,201): break
-            except Exception as e: logger.error(str(e))
-        if resp is None: return False,None,"","No response - try again"
-        try: d=resp.json()
-        except: return False,None,"","Invalid response: "+resp.text[:200]
-        if resp.status_code not in (200,201): return False,None,"",str(d.get("message", d.get("error","Order failed")))
-        data=d
-        if isinstance(d,dict) and "data" in d: data=d["data"]
-        order_id=""
-        if isinstance(data,dict): order_id=str(data.get("id", data.get("order_id","")))
-        if not order_id: return False,None,"","No order id"
-        cred=""
-        if isinstance(data,dict):
-            items=data.get("items", data.get("credentials",[]))
-            if isinstance(items,list) and len(items)>0:
-                first=items[0]
-                if isinstance(first,dict):
-                    cred=str(first.get("credential", first.get("credentials", first.get("login",""))))
-                    if not cred: cred=str(first)
-            if not cred and data.get("credential"): cred=str(data.get("credential"))
-        if not cred: cred="Order placed. Order ID: "+str(order_id)
-        return True,order_id,cred,""
-    except Exception as e: return False,None,"",str(e)[:100]
-
 def main_menu(user):
-    kb=[[InlineKeyboardButton("BUY LOGS 🪵", callback_data="cat_logs")],[InlineKeyboardButton("BUY NUMBERS 📞", callback_data="buy_numbers")],[InlineKeyboardButton("BOOST ACCOUNT 🚀", callback_data="boost")],[InlineKeyboardButton("Wallet 💰", callback_data="wallet"), InlineKeyboardButton("Profile 👤", callback_data="profile")],[InlineKeyboardButton("Referral 🎁", callback_data="referral"), InlineKeyboardButton("Help 🛠️", callback_data="help")]]
+    kb=[[InlineKeyboardButton("BUY NUMBERS 📞", callback_data="buy_numbers")],[InlineKeyboardButton("BOOST ACCOUNT 🚀", callback_data="boost")],[InlineKeyboardButton("Wallet 💰", callback_data="wallet"), InlineKeyboardButton("Profile 👤", callback_data="profile")],[InlineKeyboardButton("Referral 🎁", callback_data="referral"), InlineKeyboardButton("Help 🛠️", callback_data="help")]]
     if getattr(user,"username",None) and is_admin(user.username): kb.append([InlineKeyboardButton("Admin Panel", callback_data="admin")])
     kb.append([InlineKeyboardButton("Home", callback_data="home")])
     return InlineKeyboardMarkup(kb)
@@ -427,7 +266,7 @@ def verify_payment(ref):
         d=r.json(); return bool(d.get("status") and d["data"]["status"]=="success")
     except: return False
 async def check_expired(user_id):
-    sync_number_live(user_id)
+    sync_number(user_id)
     conn=db(); rows=conn.execute("SELECT id, price FROM number_orders WHERE user_id=? AND status='active' AND expires_at<?", (user_id, now_ts())).fetchall()
     for oid,price in rows:
         conn.execute("UPDATE number_orders SET status='expired' WHERE id=?", (oid,))
@@ -443,25 +282,25 @@ def notification_worker(bot):
             loop=asyncio.new_event_loop(); asyncio.set_event_loop(loop)
             conn=db(); brows=conn.execute("SELECT id, user_id, title, link, qty, status, external_id, notified FROM boost_orders WHERE status='processing'").fetchall(); conn.close()
             for oid,uid,title,link,qty,old_status,ext_id,notified in brows:
-                live=get_boost_live_status(ext_id)
+                live=get_boost_order_status(ext_id)
                 if live and live.lower()!=old_status.lower():
                     conn2=db(); conn2.execute("UPDATE boost_orders SET status=? WHERE id=?", (live,oid)); conn2.commit(); conn2.close()
                     msg=""
-                    if live.lower() in ("completed","complete","done"): msg="Boost Completed ✅\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+link+"\n\nYour order don deliver finish."
-                    elif "partial" in live.lower(): msg="Boost Partially Delivered ⚠️\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+link
+                    if live.lower() in ("completed","complete","done"): msg="Boost Completed ✅ - LIVE\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+link+"\n\nYour order don deliver finish."
+                    elif "partial" in live.lower(): msg="Boost Partially Delivered ⚠️ - LIVE\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+link
                     elif "cancel" in live.lower(): msg="Boost Cancelled ❌\n\nService: "+title+"\n\nRefund go show for your wallet."
                     if msg:
                         try: loop.run_until_complete(bot.send_message(chat_id=uid, text=msg))
                         except Exception as e: logger.error("Notify boost fail "+str(e))
             conn=db(); nrows=conn.execute("SELECT id, user_id, number_title, phone, price, status, external_id, notified_code, notified_expired FROM number_orders WHERE status='active'").fetchall(); conn.close()
             for oid,uid,title,phone,price,status,ext_id,ncode,nexp in nrows:
-                live=get_5sim_number_live_status(ext_id); code=get_5sim_sms_code(ext_id)
+                live=get_number_status(ext_id); code=get_sms_code(ext_id)
                 if (live in ("SMS_RECEIVED","RECEIVED") or code) and not ncode:
                     conn2=db(); conn2.execute("UPDATE number_orders SET notified_code=1 WHERE id=?", (oid,)); conn2.commit(); conn2.close()
-                    try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Your Code Don Come! ✅\n\nService: "+title+"\nNumber: "+phone+"\nCode: "+code))
+                    try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Your Code Don Come! ✅ - LIVE\n\nService: "+title+"\nNumber: "+phone+"\nCode: "+code))
                     except Exception as e: logger.error(str(e))
                 if live in ("EXPIRED","CANCELED","CANCELLED","TIMEOUT") and not nexp:
-                    sync_number_live(uid)
+                    sync_number(uid)
                     try: loop.run_until_complete(bot.send_message(chat_id=uid, text="Number Expired ⏰\n\nService: "+title+"\nNumber: "+phone+"\n\nN"+format(price,",")+" don refund to your wallet."))
                     except Exception as e: logger.error(str(e))
             loop.close()
@@ -473,9 +312,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.args:
         try: ref_by=int(context.args[0].replace("ref_",""))
         except: pass
-    get_user(user.id, ref_by); await check_expired(user.id); sync_boost_live(user.id)
+    get_user(user.id, ref_by); await check_expired(user.id); sync_boost(user.id)
     bal,spent=get_balance(user.id)
-    text="Welcome to DLEO PLUG!\n\nYour ID: #"+str(user.id)+"\nBalance: N"+format(bal,",")+"\nTotal Spent: N"+format(spent,",")+"\n\nChoose what you want to buy:"
+    text="Welcome to DLEO PLUG! - LIVE STOCK 🟢\n\nYour ID: #"+str(user.id)+"\nBalance: N"+format(bal,",")+"\nTotal Spent: N"+format(spent,",")+"\n\nChoose what you want to buy:"
     if update.message: await update.message.reply_text(text, reply_markup=main_menu(user), disable_web_page_preview=True)
     else:
         q=update.callback_query
@@ -502,109 +341,17 @@ async def show_referral(update, context):
     await q.edit_message_text("Referral\n\nShare your link and earn N50 for every person wey join:\n\nhttps://t.me/"+bot_user+"?start=ref_"+str(q.from_user.id), reply_markup=back_home())
 async def show_help(update, context):
     q=update.callback_query; await q.answer()
-    await q.edit_message_text("Help\n\n1. Tap Add Funds\n2. Choose LOGS, NUMBERS, BOOST\n3. Pick item, confirm, e go deliver instantly", reply_markup=back_home())
+    await q.edit_message_text("Help\n\n1. Tap Add Funds\n2. Choose NUMBERS, BOOST\n3. Pick item, confirm, e go deliver instantly - LIVE STOCK", reply_markup=back_home())
 async def show_live_status(update, context):
     q=update.callback_query; await q.answer()
     kb=[[InlineKeyboardButton("Refresh Status", callback_data="live_status")],[InlineKeyboardButton("Back", callback_data="admin")]]
-    await q.edit_message_text(get_all_live_status(), reply_markup=InlineKeyboardMarkup(kb))
-
-async def show_category(update, context):
-    q=update.callback_query; await q.answer()
-    products=fetch_sujan_products()
-    context.user_data["sujan_products"]=products
-    plats=[]
-    for p in products:
-        if p["platform"] not in plats: plats.append(p["platform"])
-    conn=db(); manual=conn.execute("SELECT id, title, price, details FROM products WHERE category='logs' ORDER BY id DESC").fetchall(); conn.close()
-    context.user_data["manual_logs"]=manual
-    if manual and "Manual Logs" not in plats: plats.append("Manual Logs")
-    if not plats:
-        await q.edit_message_text("BUY LOGS 🪵\n\nNo logs available now.\n\nTry again later.", reply_markup=back_home()); return
-    context.user_data["sujan_platforms"]=plats
-    await show_logs_platforms_page(update, context, 0, "")
-async def show_logs_platforms_page(update, context, page, query):
-    q=update.callback_query; plats=context.user_data.get("sujan_platforms",[])
-    filtered=[p for p in plats if norm(query) in norm(p)] if query else plats
-    per=8; start=page*per; chunk=filtered[start:start+per]
-    kb=[[InlineKeyboardButton(p, callback_data="log_plat_"+p)] for p in chunk]
-    nav=[]
-    if page>0: nav.append(InlineKeyboardButton("Prev", callback_data="log_plat_page_"+str(page-1)))
-    if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="log_plat_page_"+str(page+1)))
-    if nav: kb.append(nav)
-    kb.append([InlineKeyboardButton("Search Logs 🔍", callback_data="search_logs")]); kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    text="BUY LOGS 🪵\n\nWhich platform you want? (Single order only)"
-    if query: text="BUY LOGS 🪵\n\nSearch: "+query
-    try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
-    except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
-async def show_logs_types(update, context, platform):
-    q=update.callback_query; context.user_data["log_platform"]=platform
-    if platform=="Manual Logs":
-        manual=context.user_data.get("manual_logs",[]); kb=[[InlineKeyboardButton(t+" - N"+format(p,","), callback_data="buyprod_"+str(i))] for i,t,p,d in manual]
-        kb.append([InlineKeyboardButton("Back", callback_data="cat_logs")])
-        await q.edit_message_text("BUY LOGS 🪵\n\nManual Logs:", reply_markup=InlineKeyboardMarkup(kb)); return
-    products=context.user_data.get("sujan_products",[]); cats=[]
-    for p in products:
-        if p["platform"]==platform and p["category"] not in cats: cats.append(p["category"])
-    kb=[[InlineKeyboardButton(c, callback_data="log_cat_"+c)] for c in cats]
-    kb.append([InlineKeyboardButton("Search Logs 🔍", callback_data="search_logs")]); kb.append([InlineKeyboardButton("Back", callback_data="cat_logs")])
-    await q.edit_message_text("BUY LOGS 🪵\n\nPlatform: "+platform+"\n\nChoose Type:", reply_markup=InlineKeyboardMarkup(kb))
-async def show_logs_products(update, context, category):
-    q=update.callback_query; context.user_data["log_category"]=category; platform=context.user_data.get("log_platform","")
-    products=context.user_data.get("sujan_products",[])
-    filtered=[p for p in products if p["platform"]==platform and p["category"]==category]
-    kb=[]
-    for p in filtered[:10]:
-        sell=calc_log_price(p["price"]); stock_txt=str(p["stock"])+" in stock" if p["stock"] else "In Stock"
-        kb.append([InlineKeyboardButton(p["name"][:40]+" - N"+format(sell,",")+" ("+stock_txt+")", callback_data="log_prod_"+str(p["id"]))])
-    kb.append([InlineKeyboardButton("Search Logs 🔍", callback_data="search_logs")]); kb.append([InlineKeyboardButton("Back", callback_data="cat_logs")])
-    await q.edit_message_text("BUY LOGS 🪵\n\nPlatform: "+platform+"\nType: "+category+"\n\nChoose Product (Single order only):", reply_markup=InlineKeyboardMarkup(kb))
-async def show_logs_stock(update, context, product_id):
-    q=update.callback_query; products=context.user_data.get("sujan_products",[])
-    prod=None
-    for p in products:
-        if str(p["id"])==str(product_id): prod=p; break
-    if not prod: await q.edit_message_text("Product not found.", reply_markup=back_home()); return
-    context.user_data["log_product_id"]=product_id; context.user_data["log_product"]=prod
-    sell=calc_log_price(prod["price"]); stock_list=fetch_sujan_stock(product_id)
-    kb=[]
-    if stock_list:
-        for oid,preview in stock_list[:8]: kb.append([InlineKeyboardButton("Account #"+oid+" - "+preview[:30], callback_data="log_buy_"+str(oid))])
-        kb.append([InlineKeyboardButton("Buy 1 - Auto Pick (N"+format(sell,",")+")", callback_data="log_buy_auto")])
-    else: kb.append([InlineKeyboardButton("Buy 1 - N"+format(sell,",")+" (Auto)", callback_data="log_buy_auto")])
-    kb.append([InlineKeyboardButton("Back", callback_data="cat_logs")])
-    await q.edit_message_text("BUY LOGS 🪵\n\nProduct: "+prod["name"]+"\nPrice: N"+format(sell,",")+"\nDesc: "+prod["desc"][:200]+"\n\nPick 1 account only - Single order, no bulk:", reply_markup=InlineKeyboardMarkup(kb))
-async def buy_sujan_single(update, context, inventory_id):
-    q=update.callback_query; await q.answer(); prod=context.user_data.get("log_product")
-    if not prod: await q.edit_message_text("Product not found.", reply_markup=back_home()); return
-    sell=calc_log_price(prod["price"]); bal,_=get_balance(q.from_user.id)
-    if bal<sell:
-        kb=[[InlineKeyboardButton("Add Funds", callback_data="add_funds")],[InlineKeyboardButton("Back", callback_data="home")]]
-        await q.edit_message_text("You need N"+format(sell,",")+" for "+prod["name"]+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
-    if inventory_id=="auto": success,order_id,cred,err=buy_sujan_single_order(prod["id"], None)
-    else: success,order_id,cred,err=buy_sujan_single_order(prod["id"], inventory_id)
-    if not success:
-        await q.edit_message_text("Order failed: "+err+"\n\nNo money deducted.", reply_markup=back_home()); return
-    conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (sell,sell,q.from_user.id))
-    conn.execute("INSERT INTO log_orders (user_id, title, price, details, created_at) VALUES (?, ?, ?, ?, ?)", (q.from_user.id, prod["name"], sell, cred, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
-    add_tx(q.from_user.id, -sell, "purchase", "Bought "+prod["name"]+" Order "+str(order_id))
-    await q.edit_message_text("Purchase Successful! ✅\n\nItem: "+prod["name"]+"\nOrder: "+str(order_id)+"\nPrice: N"+format(sell,",")+"\n\nCredentials:\n"+cred+"\n\nNote: Logs cannot be cancelled or refunded.", reply_markup=back_home())
-async def buy_product_cb(update, context):
-    q=update.callback_query; await q.answer(); pid=q.data.replace("buyprod_","")
-    conn=db(); row=conn.execute("SELECT title, price, details FROM products WHERE id=?", (pid,)).fetchone(); conn.close()
-    if not row: await q.edit_message_text("Account not available, try again soon!", reply_markup=back_home()); return
-    title,price,details=row; bal,_=get_balance(q.from_user.id)
-    if bal<price:
-        kb=[[InlineKeyboardButton("Add Funds", callback_data="add_funds")],[InlineKeyboardButton("Back", callback_data="home")]]
-        await q.edit_message_text("You need N"+format(price,",")+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
-    conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (price,price,q.from_user.id)); conn.commit(); conn.close()
-    add_tx(q.from_user.id, -price, "purchase", "Bought "+title)
-    await q.edit_message_text("Purchase Successful!\n\nItem: "+title+"\n\nDetails:\n"+details+"\n\nNote: Logs cannot be cancelled or refunded.", reply_markup=back_home())
+    await q.edit_message_text(get_all_status(), reply_markup=InlineKeyboardMarkup(kb))
 
 async def show_buy_numbers(update, context):
     q=update.callback_query; await q.answer(); await check_expired(q.from_user.id)
-    countries=fetch_5sim_countries()
+    countries=fetch_countries()
     if not countries:
-        await q.edit_message_text("BUY NUMBERS 📞\n\nNo countries available now.\n\nTry again later.", reply_markup=back_home()); return
+        await q.edit_message_text("BUY NUMBERS 📞 - LIVE STOCK\n\nNo countries available now.\n\nTry again later.", reply_markup=back_home()); return
     countries=order_top(countries, TOP_COUNTRIES, lambda x: x[1]); context.user_data["sim_countries"]=countries
     await show_countries_page(update, context, 0, "")
 async def show_countries_page(update, context, page, query):
@@ -617,12 +364,12 @@ async def show_countries_page(update, context, page, query):
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="country_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search Country 🔍", callback_data="search_country")]); kb.append([InlineKeyboardButton("My Numbers", callback_data="my_numbers")]); kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    text="BUY NUMBERS 📞\n\nAll countries ("+str(len(filtered))+"):\n\nWhich country you want? USA first"
-    if query: text="BUY NUMBERS 📞\n\nSearch: "+query
+    text="BUY NUMBERS 📞 - LIVE STOCK 🟢\n\nAll countries ("+str(len(filtered))+") - DLEO PLUG Stock:\n\nWhich country you want? USA first"
+    if query: text="BUY NUMBERS 📞 - LIVE\n\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def show_sim_platforms(update, context, country_code):
-    q=update.callback_query; prods=fetch_5sim_products(country_code)
+    q=update.callback_query; prods=fetch_platforms(country_code)
     if not prods:
         await q.edit_message_text("No platforms available for this country now. Try another country.", reply_markup=back_home()); return
     prods=order_top(prods, TOP_SIM_PLATFORMS, lambda x: x[1]); context.user_data["sim_prods"]=prods; context.user_data["sim_country"]=country_code
@@ -640,8 +387,8 @@ async def show_platforms_page(update, context, page, query):
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="sim_prod_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search Platform 🔍", callback_data="search_sim_platform")]); kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
-    text="BUY NUMBERS 📞\n\nCountry: "+str(cname)+"\nAll platforms ("+str(len(filtered))+"):\n\nWhich platform you want?"
-    if query: text="BUY NUMBERS 📞\n\nCountry: "+str(cname)+"\nSearch: "+query
+    text="BUY NUMBERS 📞 - LIVE STOCK 🟢\n\nCountry: "+str(cname)+"\nAll platforms ("+str(len(filtered))+") - DLEO PLUG Stock:\n\nWhich platform you want?"
+    if query: text="BUY NUMBERS 📞 - LIVE\n\nCountry: "+str(cname)+"\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def buy_sim_number(update, context):
@@ -653,26 +400,26 @@ async def buy_sim_number(update, context):
     if bal<sell:
         kb=[[InlineKeyboardButton("Add Funds", callback_data="add_funds")],[InlineKeyboardButton("Back", callback_data="buy_numbers")]]
         await q.edit_message_text("You need N"+format(sell,",")+" for "+name+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
-    success,phone,ext_id,exp,err=buy_5sim_number(country, prod)
+    success,phone,ext_id,exp,err=buy_number(country, prod)
     if not success:
         await q.edit_message_text("Order failed: "+err+"\n\nNo money deducted. Try another country/platform.", reply_markup=back_home()); return
     conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (sell,sell,q.from_user.id))
     expires=now_ts()+(exp*60)
     conn.execute("INSERT INTO number_orders (user_id, number_title, phone, price, status, expires_at, external_id, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)", (q.from_user.id, name+" ("+str(country)+")", phone, sell, expires, ext_id, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
-    add_tx(q.from_user.id, -sell, "purchase", "Bought "+name)
+    add_tx(q.from_user.id, -sell, "purchase", "Bought "+name+" - LIVE STOCK")
     kb=[[InlineKeyboardButton("Check Code / My Numbers", callback_data="my_numbers")],[InlineKeyboardButton("Home", callback_data="home")]]
-    await q.edit_message_text("Number Assigned!\n\nService: "+name+"\nNumber: "+phone+"\nPrice: N"+format(sell,",")+"\nExpires in: "+str(exp)+" mins\n\nBot go DM you when code don come.", reply_markup=InlineKeyboardMarkup(kb))
+    await q.edit_message_text("Number Assigned! - LIVE STOCK 🟢\n\nService: "+name+"\nNumber: "+phone+"\nPrice: N"+format(sell,",")+"\nExpires in: "+str(exp)+" mins\n\nBot go DM you when code don come.", reply_markup=InlineKeyboardMarkup(kb))
 async def show_my_numbers(update, context):
-    q=update.callback_query; await q.answer(); await sync_number_live(q.from_user.id); await check_expired(q.from_user.id)
+    q=update.callback_query; await q.answer(); await sync_number(q.from_user.id); await check_expired(q.from_user.id)
     conn=db(); rows=conn.execute("SELECT id, number_title, phone, price, status, expires_at, external_id FROM number_orders WHERE user_id=? ORDER BY id DESC LIMIT 5", (q.from_user.id,)).fetchall(); conn.close()
     if not rows:
         kb=[[InlineKeyboardButton("Order New Number", callback_data="buy_numbers")],[InlineKeyboardButton("Back", callback_data="home")]]
         await q.edit_message_text("You no get any number yet.", reply_markup=InlineKeyboardMarkup(kb)); return
-    text="My Numbers\n\n"; kb=[]
+    text="My Numbers - LIVE\n\n"; kb=[]
     for oid,title,phone,price,status,exp,ext_id in rows:
         mins=max(0,(exp-now_ts())//60)
         if status=="active":
-            live=get_5sim_number_live_status(ext_id); code=get_5sim_sms_code(ext_id)
+            live=get_number_status(ext_id); code=get_sms_code(ext_id)
             if live in ("SMS_RECEIVED","RECEIVED","BANNED") or code: text+=title+"\nNumber: "+phone+"\nStatus: Code Received - Cannot Cancel\nCode: "+code+"\n\n"
             else:
                 text+=title+"\nNumber: "+phone+"\nStatus: Active - "+str(mins)+" mins left - Waiting for code\n\n"
@@ -690,7 +437,7 @@ async def cancel_number_cb(update, context):
         r2=conn.execute("SELECT id, price, external_id, status FROM number_orders WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1", (q.from_user.id,)).fetchone()
         if r2: oid=r2[0]; row=(r2[1],r2[2],r2[3])
     if not row or row[2]!="active": conn.close(); await q.edit_message_text("No active number to cancel.", reply_markup=back_home()); return
-    price,ext_id,_=row; conn.close(); ok,reason=cancel_5sim_number_strict(ext_id)
+    price,ext_id,_=row; conn.close(); ok,reason=cancel_number_strict(ext_id)
     if not ok: await q.edit_message_text("Cannot Cancel ❌\n\n"+reason+"\n\nNo refund.", reply_markup=back_home()); return
     conn=db(); conn.execute("UPDATE number_orders SET status='cancelled' WHERE id=?", (oid,)); conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,q.from_user.id)); conn.commit(); conn.close()
     add_tx(q.from_user.id, price, "refund", "Refund - Number cancelled")
@@ -712,7 +459,7 @@ def get_boost_platforms(services):
         if found not in plats: plats.append(found)
     return plats
 async def show_boost(update, context):
-    q=update.callback_query; await q.answer(); services=fetch_globerboost_services()
+    q=update.callback_query; await q.answer(); services=fetch_boost_services()
     if not services: await q.edit_message_text("Boost services no dey available now. Try again later.", reply_markup=back_home()); return
     context.user_data["boost_services"]=services; plats=get_boost_platforms(services)
     ordered=[]
@@ -732,8 +479,8 @@ async def show_boost_platforms_page(update, context, page, query):
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="boost_plat_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search Platform 🔍", callback_data="search_boost_platform")]); kb.append([InlineKeyboardButton("My Boost Orders", callback_data="my_boosts")]); kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    text="BOOST ACCOUNT 🚀\n\nWhich platform you want boost?"
-    if query: text="BOOST ACCOUNT 🚀\n\nSearch: "+query
+    text="BOOST ACCOUNT 🚀 - LIVE STOCK 🟢\n\nWhich platform you want boost? DLEO PLUG Stock"
+    if query: text="BOOST ACCOUNT 🚀 - LIVE\n\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def show_boost_services_for_platform(update, context, platform):
@@ -761,8 +508,8 @@ async def show_boost_services_page(update, context, page, query):
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="boost_service_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search Service 🔍", callback_data="search_boost_service")]); kb.append([InlineKeyboardButton("Back", callback_data="boost")])
-    text="BOOST ACCOUNT 🚀\n\nPlatform: "+platform+" ("+str(len(filtered))+" services)\n\nChoose a service (price na per 1k):"
-    if query: text="BOOST ACCOUNT 🚀\n\nPlatform: "+platform+"\nSearch: "+query
+    text="BOOST ACCOUNT 🚀 - LIVE STOCK 🟢\n\nPlatform: "+platform+" ("+str(len(filtered))+" services) - DLEO PLUG Stock\n\nChoose a service (price na per 1k):"
+    if query: text="BOOST ACCOUNT 🚀 - LIVE\n\nPlatform: "+platform+"\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def buy_boost_cb(update, context):
@@ -772,14 +519,14 @@ async def buy_boost_cb(update, context):
         if str(s)==sid: name=n; rate=r; min_q=mn; max_q=mx
     context.user_data["boost_title"]=name; context.user_data["boost_service_id"]=sid; context.user_data["boost_rate"]=rate; context.user_data["boost_min"]=min_q; context.user_data["boost_max"]=max_q; context.user_data["awaiting"]="boost_quantity"
     sell_1k=calc_boost_price_for_qty(rate,1000)
-    await q.edit_message_text("You pick: "+name+"\n\nPrice per 1k: N"+format(sell_1k,",")+"\nMin: "+str(min_q)+" | Max: "+str(max_q)+"\n\nHow many you want?\nExample: 5000\n\nSend /cancel to cancel.")
+    await q.edit_message_text("You pick: "+name+" - LIVE STOCK 🟢\n\nPrice per 1k: N"+format(sell_1k,",")+"\nMin: "+str(min_q)+" | Max: "+str(max_q)+"\n\nHow many you want?\nExample: 5000\n\nSend /cancel to cancel.")
 async def show_my_boosts(update, context):
-    q=update.callback_query; await q.answer(); sync_boost_live(q.from_user.id)
+    q=update.callback_query; await q.answer(); sync_boost(q.from_user.id)
     conn=db(); rows=conn.execute("SELECT id, title, link, price, qty, status, external_id FROM boost_orders WHERE user_id=? ORDER BY id DESC LIMIT 5", (q.from_user.id,)).fetchall(); conn.close()
     if not rows: await q.edit_message_text("You no get any boost order yet.", reply_markup=back_home()); return
-    text="My Boost Orders\n\n"; kb=[]
+    text="My Boost Orders - LIVE\n\n"; kb=[]
     for oid,t,l,p,qty,s,ext_id in rows:
-        live=get_boost_live_status(ext_id); show_status=live if live else s
+        live=get_boost_order_status(ext_id); show_status=live if live else s
         text+=t+"\nQty: "+str(qty)+" | Link: "+l+"\nN"+format(p,",")+" - "+show_status+" (Order "+str(ext_id)+")\n"
         if show_status.lower() in ("completed","complete","done"): text+="Completed - Cannot Cancel\n\n"
         elif show_status.lower() in ("cancelled","canceled"): text+="Cancelled - Refunded\n\n"
@@ -820,15 +567,15 @@ async def show_admin(update, context):
     q=update.callback_query
     if not is_admin(q.from_user.username): await q.answer("Not authorized", show_alert=True); return
     await q.answer()
-    kb=[[InlineKeyboardButton("Add Log / Login (Only Manual)", callback_data="admin_add_prod_logs")],[InlineKeyboardButton("Set Price - Numbers / Boost / Logs", callback_data="admin_pricing")],[InlineKeyboardButton("Status", callback_data="live_status")],[InlineKeyboardButton("View Products", callback_data="admin_view_products")],[InlineKeyboardButton("Manage Users / Balance", callback_data="manage_users")]]
+    kb=[[InlineKeyboardButton("Set Price - Numbers / Boost", callback_data="admin_pricing")],[InlineKeyboardButton("LIVE Stock Status", callback_data="live_status")],[InlineKeyboardButton("Manage Users / Balance", callback_data="manage_users")]]
     if is_super_admin(q.from_user.username): kb.append([InlineKeyboardButton("Manage Admins", callback_data="manage_admins")])
     kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    text="Admin Panel\n\nCurrent Pricing:\nNumbers: x "+str(get_setting("NUMBER_RATE"))+" + N"+format(int(get_setting("NUMBER_PROFIT")),",")+"\nBoost: x "+str(get_setting("BOOST_RATE"))+" + N"+format(int(get_setting("BOOST_PROFIT")),",")+"\nLogs: + N"+format(int(get_setting("LOGS_PROFIT")),",")+"\n\nDebug: send /debug"
+    text="Admin Panel\n\nCurrent Pricing:\nNumbers: x "+str(get_setting("NUMBER_RATE"))+" + N"+format(int(get_setting("NUMBER_PROFIT")),",")+"\nBoost: x "+str(get_setting("BOOST_RATE"))+" + N"+format(int(get_setting("BOOST_PROFIT")),",")
     await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def show_pricing(update, context):
     q=update.callback_query; await q.answer()
-    kb=[[InlineKeyboardButton("Set Number Rate", callback_data="set_number_rate")],[InlineKeyboardButton("Set Number Profit", callback_data="set_number_profit")],[InlineKeyboardButton("Set Boost Rate", callback_data="set_boost_rate")],[InlineKeyboardButton("Set Boost Profit", callback_data="set_boost_profit")],[InlineKeyboardButton("Set Logs Profit", callback_data="set_logs_profit")],[InlineKeyboardButton("Back", callback_data="admin")]]
-    await q.edit_message_text("Set Price\n\nNumbers: x "+str(get_setting("NUMBER_RATE"))+" + N"+format(int(get_setting("NUMBER_PROFIT")),",")+"\nBoost: x "+str(get_setting("BOOST_RATE"))+" + N"+format(int(get_setting("BOOST_PROFIT")),",")+"\nLogs: + N"+format(int(get_setting("LOGS_PROFIT")),","), reply_markup=InlineKeyboardMarkup(kb))
+    kb=[[InlineKeyboardButton("Set Number Rate", callback_data="set_number_rate")],[InlineKeyboardButton("Set Number Profit", callback_data="set_number_profit")],[InlineKeyboardButton("Set Boost Rate", callback_data="set_boost_rate")],[InlineKeyboardButton("Set Boost Profit", callback_data="set_boost_profit")],[InlineKeyboardButton("Back", callback_data="admin")]]
+    await q.edit_message_text("Set Price\n\nNumbers: x "+str(get_setting("NUMBER_RATE"))+" + N"+format(int(get_setting("NUMBER_PROFIT")),",")+"\nBoost: x "+str(get_setting("BOOST_RATE"))+" + N"+format(int(get_setting("BOOST_PROFIT")),","), reply_markup=InlineKeyboardMarkup(kb))
 async def manage_admins(update, context):
     q=update.callback_query
     if not is_super_admin(q.from_user.username): await q.answer("Only Super Admin", show_alert=True); return
@@ -845,12 +592,6 @@ async def manage_users(update, context):
     await q.answer()
     kb=[[InlineKeyboardButton("Add Balance", callback_data="add_balance")],[InlineKeyboardButton("Subtract Balance", callback_data="remove_balance")],[InlineKeyboardButton("Edit / Set Balance", callback_data="edit_balance")],[InlineKeyboardButton("Check Balance", callback_data="check_balance")],[InlineKeyboardButton("Back", callback_data="admin")]]
     await q.edit_message_text("Manage Users", reply_markup=InlineKeyboardMarkup(kb))
-async def admin_view_products(update, context):
-    q=update.callback_query; await q.answer(); conn=db(); rows=conn.execute("SELECT category, title, price FROM products ORDER BY id DESC LIMIT 20").fetchall(); conn.close()
-    if not rows: await q.edit_message_text("No manual logs yet.", reply_markup=back_home()); return
-    text="Your Manual Logs:\n\n"
-    for c,t,p in rows: text+="["+c+"] "+t+" - N"+format(p,",")+"\n"
-    await q.edit_message_text(text, reply_markup=back_home())
 
 async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q=update.callback_query; data=q.data
@@ -861,18 +602,6 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data=="referral": await show_referral(update, context)
     elif data=="help": await show_help(update, context)
     elif data=="live_status": await show_live_status(update, context)
-    elif data=="cat_logs": await show_category(update, context)
-    elif data.startswith("log_plat_page_"):
-        page=int(data.replace("log_plat_page_","")); query=context.user_data.get("logs_platform_query",""); await show_logs_platforms_page(update, context, page, query)
-    elif data=="search_logs":
-        context.user_data["awaiting"]="search_logs"; await q.answer(); await q.edit_message_text("Type wetin you want search for logs.\nExample: facebook, tiktok, gmail")
-    elif data.startswith("log_plat_"): await show_logs_types(update, context, data.replace("log_plat_",""))
-    elif data.startswith("log_cat_"): await show_logs_products(update, context, data.replace("log_cat_",""))
-    elif data.startswith("log_prod_"): await show_logs_stock(update, context, data.replace("log_prod_",""))
-    elif data.startswith("log_buy_"):
-        inv=data.replace("log_buy_","")
-        await buy_sujan_single(update, context, "auto" if inv=="auto" else inv)
-    elif data.startswith("buyprod_"): await buy_product_cb(update, context)
     elif data=="buy_numbers": await show_buy_numbers(update, context)
     elif data.startswith("country_page_"):
         page=int(data.replace("country_page_","")); query=context.user_data.get("country_query",""); await show_countries_page(update, context, page, query)
@@ -904,14 +633,10 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data=="admin_pricing": await show_pricing(update, context)
     elif data=="manage_admins": await manage_admins(update, context)
     elif data=="manage_users": await manage_users(update, context)
-    elif data=="admin_view_products": await admin_view_products(update, context)
     elif data=="add_funds":
         context.user_data["awaiting"]="add_funds_amount"; await q.answer(); await q.edit_message_text("How much do you want to add?\nExample: 1000\nMinimum: N100", reply_markup=back_home())
-    elif data=="admin_add_prod_logs":
-        if not is_admin(q.from_user.username): await q.answer("Not authorized", show_alert=True); return
-        context.user_data["prod_cat"]="logs"; context.user_data["awaiting"]="prod_title"; await q.answer(); await q.edit_message_text("Send Product Title for LOGS.\nExample: USA Bank Log")
-    elif data in ("set_number_rate","set_number_profit","set_boost_rate","set_boost_profit","set_logs_profit"):
-        mapping={"set_number_rate":"NUMBER_RATE","set_number_profit":"NUMBER_PROFIT","set_boost_rate":"BOOST_RATE","set_boost_profit":"BOOST_PROFIT","set_logs_profit":"LOGS_PROFIT"}
+    elif data in ("set_number_rate","set_number_profit","set_boost_rate","set_boost_profit"):
+        mapping={"set_number_rate":"NUMBER_RATE","set_number_profit":"NUMBER_PROFIT","set_boost_rate":"BOOST_RATE","set_boost_profit":"BOOST_PROFIT"}
         key=mapping[data]; context.user_data["setting_key"]=key; context.user_data["awaiting"]="set_setting_value"; await q.answer(); await q.edit_message_text("Send new value for "+key+"\nCurrent: "+str(get_setting(key)))
     elif data=="add_admin":
         if not is_super_admin(q.from_user.username): await q.answer("Only Super Admin", show_alert=True); return
@@ -950,15 +675,6 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["awaiting"]=None; await update.message.reply_text("You need N"+format(total,",")+" for "+str(qty)+"x "+context.user_data.get("boost_title","")+".\nBalance: N"+format(bal,",")+"\n\nAdd funds first.", reply_markup=main_menu(user)); return
         context.user_data["awaiting"]="boost_link"
         await update.message.reply_text("Quantity: "+str(qty)+"\nTotal Price: N"+format(total,",")+"\n\nNow send your account link.\nExample: https://tiktok.com/@yourname\n\nSend /cancel to cancel."); return
-    if awaiting=="search_logs":
-        context.user_data["awaiting"]=None; products=context.user_data.get("sujan_products",[])
-        filtered=[p for p in products if norm(text) in norm(p["name"]) or norm(text) in norm(p["platform"]) or norm(text) in norm(p["category"])]
-        if not filtered: await update.message.reply_text("No logs found for: "+text, reply_markup=main_menu(user)); return
-        kb=[]
-        for p in filtered[:8]:
-            sell=calc_log_price(p["price"]); kb.append([InlineKeyboardButton(p["name"][:40]+" - N"+format(sell,","), callback_data="log_prod_"+str(p["id"]))])
-        kb.append([InlineKeyboardButton("Back", callback_data="cat_logs")])
-        await update.message.reply_text("Search Logs: "+text+" ("+str(len(filtered))+" found)\n\nChoose product:", reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_country":
         context.user_data["awaiting"]=None; context.user_data["country_query"]=text; countries=context.user_data.get("sim_countries",[])
         filtered=[(c,n) for c,n in countries if norm(text) in norm(n)]
@@ -1003,26 +719,18 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         title=context.user_data.get("boost_title"); price=context.user_data.get("boost_price"); sid=context.user_data.get("boost_service_id",""); qty=context.user_data.get("boost_qty",1000)
         bal,_=get_balance(user.id)
         if bal<price: context.user_data["awaiting"]=None; await update.message.reply_text("You need N"+format(price,",")+".\nBalance: N"+format(bal,","), reply_markup=main_menu(user)); return
-        success,ext,err=buy_globerboost_real(sid, text, qty); context.user_data["awaiting"]=None
+        success,ext,err=buy_boost_real(sid, text, qty); context.user_data["awaiting"]=None
         if not success: await update.message.reply_text("Order FAILED: "+err+"\n\nNo money deducted. Check if link correct / quantity within Min-Max / service in stock.", reply_markup=main_menu(user)); return
         conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (price,price,user.id))
         conn.execute("INSERT INTO boost_orders (user_id, title, link, price, qty, status, external_id, created_at) VALUES (?, ?, ?, ?, ?, 'processing', ?, ?)", (user.id,title,text,price,qty,ext,datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
-        add_tx(user.id, -price, "purchase", "Bought "+title+" x"+str(qty))
-        await update.message.reply_text("Boost order placed! ✅\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+text+"\nPrice: N"+format(price,",")+"\nOrder ID: "+str(ext)+"\n\nStatus: Processing. Bot go DM you when e Complete / Partial.", reply_markup=main_menu(user)); return
+        add_tx(user.id, -price, "purchase", "Bought "+title+" x"+str(qty)+" - LIVE STOCK")
+        await update.message.reply_text("Boost order placed! ✅ - LIVE STOCK 🟢\n\nService: "+title+"\nQty: "+str(qty)+"\nLink: "+text+"\nPrice: N"+format(price,",")+"\nOrder ID: "+str(ext)+"\n\nStatus: Processing. Bot go DM you when e Complete / Partial.", reply_markup=main_menu(user)); return
     if awaiting=="set_setting_value":
         try: val=float(text)
         except: await update.message.reply_text("Send number only. Example: 1.5 or 200"); return
         key=context.user_data["setting_key"]; set_setting(key,val); context.user_data["awaiting"]=None
-        msg=key+" don set to "+str(val)+" ✅\n\nNumbers: x "+str(get_setting("NUMBER_RATE"))+" + N"+format(int(get_setting("NUMBER_PROFIT")),",")+"\nBoost: x "+str(get_setting("BOOST_RATE"))+" + N"+format(int(get_setting("BOOST_PROFIT")),",")+"\nLogs: + N"+format(int(get_setting("LOGS_PROFIT")),",")
+        msg=key+" don set to "+str(val)+" ✅\n\nNumbers: x "+str(get_setting("NUMBER_RATE"))+" + N"+format(int(get_setting("NUMBER_PROFIT")),",")+"\nBoost: x "+str(get_setting("BOOST_RATE"))+" + N"+format(int(get_setting("BOOST_PROFIT")),",")
         await update.message.reply_text(msg, reply_markup=main_menu(user)); return
-    if awaiting=="prod_title": context.user_data["prod_title"]=text; context.user_data["awaiting"]="prod_price"; await update.message.reply_text("Send Price. Example: 5000"); return
-    if awaiting=="prod_price":
-        try: price=int(text)
-        except: await update.message.reply_text("Send price as number."); return
-        context.user_data["prod_price"]=price; context.user_data["awaiting"]="prod_details"; await update.message.reply_text("Send Product Details / Login Details"); return
-    if awaiting=="prod_details":
-        conn=db(); conn.execute("INSERT INTO products (category, title, price, details) VALUES (?, ?, ?, ?)", (context.user_data.get("prod_cat","logs"), context.user_data.get("prod_title"), context.user_data.get("prod_price"), text)); conn.commit(); conn.close()
-        title=context.user_data.get("prod_title"); context.user_data["awaiting"]=None; await update.message.reply_text("Log added: "+title+" ✅", reply_markup=main_menu(user)); return
     if awaiting=="add_admin":
         username=text.replace("@","").strip().lower()
         if is_super_admin(username): await update.message.reply_text("Already Super Admin."); context.user_data["awaiting"]=None; return
@@ -1084,12 +792,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.username): await update.message.reply_text("Not authorized"); return
-    await update.message.reply_text(get_all_live_status())
-async def debug_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.username): await update.message.reply_text("Not authorized"); return
-    await update.message.reply_text("Debugging... wait 20 secs")
-    result=debug_logs_full()
-    for i in range(0, len(result), 3500): await update.message.reply_text(result[i:i+3500])
+    await update.message.reply_text(get_all_status())
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["awaiting"]=None; await update.message.reply_text("Cancelled.", reply_markup=main_menu(update.effective_user))
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE): logger.error("Error: "+str(context.error))
@@ -1099,7 +802,6 @@ def main():
     app=Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("status", status_cmd))
-    app.add_handler(CommandHandler("debug", debug_cmd))
     app.add_handler(CommandHandler("cancel", cancel_cmd))
     app.add_handler(CallbackQueryHandler(on_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_message))

@@ -33,17 +33,17 @@ def env_float_multi(names, default):
             try: return float(v)
             except: pass
     return default
+# PRICING - REPLACED AS YOU SAID
 DEFAULT_RATES = {}
-DEFAULT_RATES["FIVESIM_RATE"] = env_float_multi(["FIVESIM_RATE","NUMBER_RATE","NUMBERS_RATE"], 1.5)
-DEFAULT_RATES["FIVESIM_PROFIT"] = env_float_multi(["FIVESIM_PROFIT","NUMBER_PROFIT","NUMBERS_PROFIT"], 200)
-DEFAULT_RATES["GLOBERBOOST_RATE"] = env_float_multi(["GLOBERBOOST_RATE","BOOST_RATE"], 1.5)
-DEFAULT_RATES["GLOBERBOOST_PROFIT"] = env_float_multi(["GLOBERBOOST_PROFIT","BOOST_PROFIT"], 300)
+DEFAULT_RATES["FIVESIM_RATE"] = env_float_multi(["FIVESIM_RATE","NUMBER_RATE","NUMBERS_RATE"], 1600)
+DEFAULT_RATES["FIVESIM_PROFIT"] = env_float_multi(["FIVESIM_PROFIT","NUMBER_PROFIT","NUMBERS_PROFIT"], 1000)
+DEFAULT_RATES["GLOBERBOOST_RATE"] = env_float_multi(["GLOBERBOOST_RATE","BOOST_RATE"], 1500)
+DEFAULT_RATES["GLOBERBOOST_PROFIT"] = env_float_multi(["GLOBERBOOST_PROFIT","BOOST_PROFIT"], 1000)
 DEFAULT_RATES["NUMBER_RATE"] = DEFAULT_RATES["FIVESIM_RATE"]
 DEFAULT_RATES["NUMBER_PROFIT"] = DEFAULT_RATES["FIVESIM_PROFIT"]
 DEFAULT_RATES["BOOST_RATE"] = DEFAULT_RATES["GLOBERBOOST_RATE"]
 DEFAULT_RATES["BOOST_PROFIT"] = DEFAULT_RATES["GLOBERBOOST_PROFIT"]
 TOP_BOOST_PLATFORMS = ["TikTok","Instagram","Facebook","X"]
-TOP_COUNTRIES = ["USA","UK","Canada","Germany","Australia"]
 TOP_SIM_PLATFORMS = ["WhatsApp","Telegram","Signal","Facebook","TikTok","Instagram"]
 COUNTRY_ALIASES = {"uk":"united kingdom","england":"united kingdom","gb":"united kingdom","usa":"united states","us":"united states","america":"united states","uae":"united arab emirates","korea":"south korea","russia":"russian"}
 def match_country(query, code, name):
@@ -243,16 +243,24 @@ def fetch_platforms(country_code):
         except Exception as e: logger.error("platforms "+url+" "+str(e))
     return []
 def buy_number(country_code, product):
-    urls=[sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+str(product), sim_base()+"/user/buy/activation/"+str(country_code)+"/"+str(product)]
+    prod=str(product).lower().strip()
+    urls=[sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+prod, sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+str(product)]
     last_err=""
     for url in urls:
         try:
             r=requests.get(url, headers=sim_headers(), timeout=15)
-            d=r.json(); phone=d.get("phone") or d.get("number")
+            txt=(r.text or "").strip()
+            if not txt:
+                last_err="5sim return empty - try again, or this product don finish for this country"
+                continue
+            try: d=r.json()
+            except: last_err="5sim reply (not JSON): "+txt[:150]; continue
+            phone=d.get("phone") or d.get("number")
             if phone: return True, phone, str(d.get("id") or d.get("order_id")), int(d.get("expires",15)), ""
-            last_err=str(d)
+            last_err=str(d.get("message", d.get("error", d)))[:150]
+            if "balance" in last_err.lower() or "no " in last_err.lower() or "out" in last_err.lower(): break
         except Exception as e: last_err=str(e)
-    return False,None,None,0,last_err[:120] or "Out of stock"
+    return False,None,None,0,last_err or "Out of stock"
 def get_boost_order_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"): return "In Progress"
     try:
@@ -327,7 +335,7 @@ async def check_expired(user_id):
     for oid,price,ext_id,exp in rows:
         live=get_number_status(ext_id) if ext_id else "ACTIVE"; code=get_sms_code(ext_id) if ext_id else ""
         if code or live in ("SMS_RECEIVED","RECEIVED"): continue
-        if live in ("EXPIRED","CANCELED","CANCELLED","TIMEOUT") or now_ts()>= (exp or 0):
+        if live in ("EXPIRED","CANCELED","CANCELLED","TIMEOUT") or now_ts()>=(exp or 0):
             conn.execute("UPDATE number_orders SET status='expired' WHERE id=?", (oid,))
             conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price,user_id)); conn.commit()
             add_tx(user_id,price,"refund","Refund - Number expired for 5sim"); did=True
@@ -460,8 +468,8 @@ async def show_buy_numbers(update, context):
         await q.edit_message_text("BUY NUMBERS 📞 - LIVE 🟢\n\nNo countries now. Try again later.\n\nDebug: "+get_numbers_status(), reply_markup=back_home()); return
     def top_key(x):
         n=norm(x[1])
-        if "united states" in n: return 0
-        if "united kingdom" in n or n=="uk" or "england" in n: return 1
+        if "united states" in n or n=="usa" or n=="us": return 0
+        if "united kingdom" in n or n=="uk" or "england" in n or n=="gb": return 1
         if "canada" in n: return 2
         if "germany" in n: return 3
         if "australia" in n: return 4
@@ -827,7 +835,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["awaiting"]="bulk_balance"; await q.answer(); await q.edit_message_text("Bulk Balance - FAST\n\n7383783837 | +500 | Add fund\n9278872747 | 500 | New balance\n9582647737 | -500 | Subtract fund")
     elif data=="bulk_price":
         if not is_admin(q.from_user.username): await q.answer("Not authorized", show_alert=True); return
-        context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Change All Prices - 1 Message ✅\n\nCurrent:\nFIVESIM_RATE | "+str(get_setting("FIVESIM_RATE"))+"\nFIVESIM_PROFIT | "+str(int(get_setting("FIVESIM_PROFIT")))+"\nGLOBERBOOST_RATE | "+str(get_setting("GLOBERBOOST_RATE"))+"\nGLOBERBOOST_PROFIT | "+str(int(get_setting("GLOBERBOOST_PROFIT")))+"\n\nSend like this:\n\nFIVESIM_RATE | 1.5\nFIVESIM_PROFIT | 500\nGLOBERBOOST_RATE | 1.5\nGLOBERBOOST_PROFIT | 500")
+        context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Change All Prices - 1 Message ✅\n\nCurrent:\nFIVESIM_RATE | "+str(get_setting("FIVESIM_RATE"))+"\nFIVESIM_PROFIT | "+str(int(get_setting("FIVESIM_PROFIT")))+"\nGLOBERBOOST_RATE | "+str(get_setting("GLOBERBOOST_RATE"))+"\nGLOBERBOOST_PROFIT | "+str(int(get_setting("GLOBERBOOST_PROFIT")))+"\n\nSend like this:\n\nFIVESIM_RATE | 1600\nFIVESIM_PROFIT | 1000\nGLOBERBOOST_RATE | 1500\nGLOBERBOOST_PROFIT | 1000")
     elif data=="add_funds":
         context.user_data["awaiting"]="add_funds_amount"; await q.answer(); await q.edit_message_text("How much?\nExample: 1000\nMin: N100", reply_markup=back_home())
     elif data=="admin_add_log_fast":
@@ -835,7 +843,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["awaiting"]="add_log_batch"; await q.answer(); await q.edit_message_text("Add Log - BATCH\n\nFacebook | USA Facebook Log | 5000\nhttps://... | Email: xxx Pass: xxx")
     elif data in ("set_fivesim_rate","set_fivesim_profit","set_globerboost_rate","set_globerboost_profit","set_number_rate","set_number_profit","set_boost_rate","set_boost_profit"):
         mapping={"set_fivesim_rate":"FIVESIM_RATE","set_fivesim_profit":"FIVESIM_PROFIT","set_globerboost_rate":"GLOBERBOOST_RATE","set_globerboost_profit":"GLOBERBOOST_PROFIT","set_number_rate":"FIVESIM_RATE","set_number_profit":"FIVESIM_PROFIT","set_boost_rate":"GLOBERBOOST_RATE","set_boost_profit":"GLOBERBOOST_PROFIT"}
-        key=mapping[data]; context.user_data["setting_key"]=key; context.user_data["awaiting"]="set_setting_value"; await q.answer(); await q.edit_message_text("Send new value for "+key+"\nCurrent: "+str(get_setting(key))+"\n\nExample: 1.5 or 500")
+        key=mapping[data]; context.user_data["setting_key"]=key; context.user_data["awaiting"]="set_setting_value"; await q.answer(); await q.edit_message_text("Send new value for "+key+"\nCurrent: "+str(get_setting(key))+"\n\nExample: 1600 or 1000")
     elif data=="add_admin":
         if not is_super_admin(q.from_user.username): await q.answer("Only Super Admin", show_alert=True); return
         context.user_data["awaiting"]="add_admin"; await q.answer(); await q.edit_message_text("Send username.")
@@ -874,7 +882,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except: continue
             set_setting(key,val); results.append(key+" = "+str(val))
         context.user_data["awaiting"]=None
-        if not results: await update.message.reply_text("No valid price. Send like: FIVESIM_PROFIT | 500", reply_markup=main_menu(user)); return
+        if not results: await update.message.reply_text("No valid price. Send like: FIVESIM_PROFIT | 1000", reply_markup=main_menu(user)); return
         msg="Price Updated ✅\n\n"+"\n".join(results)+"\n\nCurrent:\n5sim: x "+str(get_setting("FIVESIM_RATE"))+" + N"+format(int(get_setting("FIVESIM_PROFIT")),",")+"\nGloberboost: x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")
         await update.message.reply_text(msg, reply_markup=main_menu(user)); return
     if awaiting=="bulk_balance":

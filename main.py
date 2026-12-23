@@ -259,20 +259,33 @@ def parse_countries_data(d):
             if isinstance(x,dict): out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("title")))))
             elif isinstance(x,str): out.append((x,x))
     return out
-def parse_platforms_data(d):
+def parse_platforms_with_operators(d):
     out=[]
     if isinstance(d,dict):
         for k,v in d.items():
             if isinstance(v,dict):
-                name=str(v.get("name", v.get("title", k))); price=v.get("price", v.get("cost", v.get("Price", 500)))
-                try: price=float(price)
-                except: price=500.0
-                out.append((str(k), name, price))
-            elif isinstance(v,str): out.append((str(k),v,500.0))
-            elif isinstance(v,(int,float)): out.append((str(k),str(k),float(v)))
+                name=str(v.get("name", v.get("title", k)))
+                raw_price=v.get("price", v.get("cost", v.get("Price", {})))
+                ops={}
+                if isinstance(raw_price, dict):
+                    for op, pr in raw_price.items():
+                        try: ops[str(op)]=float(pr)
+                        except: pass
+                elif isinstance(raw_price,(int,float)):
+                    ops={"any":float(raw_price)}
+                elif isinstance(raw_price,str):
+                    try: ops={"any":float(raw_price)}
+                    except: pass
+                if not ops: ops={"any":500.0}
+                out.append((str(k), name, ops))
+            elif isinstance(v,str): out.append((str(k),v,{"any":500.0}))
+            elif isinstance(v,(int,float)): out.append((str(k),str(k),{"any":float(v)}))
     elif isinstance(d,list):
         for x in d:
-            if isinstance(x,dict): out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("title"))), float(x.get("price",500))))
+            if isinstance(x,dict):
+                raw=x.get("price",500)
+                ops={"any":float(raw)} if not isinstance(raw,dict) else {str(k):float(v) for k,v in raw.items()}
+                out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("title"))), ops))
     return out
 def fetch_countries():
     urls=[sim_base()+"/guest/countries", sim_base()+"/user/countries", "https://5sim.net/v1/guest/countries"]
@@ -292,9 +305,16 @@ def fetch_platforms(country_code):
         try:
             r=requests.get(url, headers=sim_headers(), timeout=12)
             if r.status_code!=200: continue
-            out=parse_platforms_data(r.json())
+            out=parse_platforms_with_operators(r.json())
             if out: return out
         except Exception as e: logger.error("platforms "+url+" "+str(e))
+    return []
+def fetch_servers_for_product(country_code, product_code):
+    prods=fetch_platforms(country_code)
+    for code,name,ops in prods:
+        if code==product_code:
+            items=sorted(ops.items(), key=lambda x: x[1])
+            return items
     return []
 def parse_expires_to_mins(exp_raw):
     try:
@@ -327,27 +347,30 @@ def parse_expires_to_mins(exp_raw):
             except: return 15
         return 15
     except: return 15
-def buy_number(country_code, product):
-    prod=str(product).lower().strip()
-    urls=[sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+prod, sim_base()+"/user/buy/activation/"+str(country_code)+"/any/"+str(product)]
+def buy_number(country_code, product, operator):
+    prod=str(product).lower().strip(); op=str(operator).strip()
+    urls=[sim_base()+"/user/buy/activation/"+str(country_code)+"/"+op+"/"+prod, sim_base()+"/user/buy/activation/"+str(country_code)+"/"+op+"/"+str(product)]
     last_err=""
     for url in urls:
         try:
             r=requests.get(url, headers=sim_headers(), timeout=15)
             txt=(r.text or "").strip()
             if not txt:
-                last_err="No number available now - try again, or try another country"
+                last_err="No number available for this server now - try another server"
                 continue
             try: d=r.json()
-            except: last_err="No number available now - try again"; continue
+            except: last_err="No number available for this server now"; continue
             phone=d.get("phone") or d.get("number")
             if phone:
                 exp_mins=parse_expires_to_mins(d.get("expires", d.get("expire", 15)))
-                return True, phone, str(d.get("id") or d.get("order_id")), exp_mins, ""
-            last_err="Out of stock for this country now"
+                real_price=d.get("price") or d.get("cost")
+                try: real_price=float(real_price)
+                except: real_price=None
+                return True, phone, str(d.get("id") or d.get("order_id")), exp_mins, "", real_price, str(d.get("operator",op))
+            last_err="Out of stock for this server now"
             break
-        except Exception as e: last_err="No number available now - try again"
-    return False,None,None,0,last_err or "Out of stock"
+        except Exception as e: last_err="No number available for this server now"
+    return False,None,None,0,last_err or "Out of stock", None, ""
 def get_boost_order_status(ext_id):
     if not ext_id or str(ext_id).startswith("manual_"): return "In Progress"
     try:
@@ -386,7 +409,6 @@ def buy_boost_real(service_id, link, qty):
         if d.get("order"): return True, str(d["order"]), ""
         return False,None,"Cannot place this boost now - try again. Real reply: "+str(d)[:150]
     except Exception as e: return False,None,"Cannot place this boost now - network error"
-# EVERY MESSAGE MUST HAVE BUTTONS - helpers
 def main_menu(user):
     kb=[[InlineKeyboardButton("BUY LOGS 🪵 - LIVE", callback_data="cat_logs")],[InlineKeyboardButton("BUY NUMBERS 📞 - LIVE", callback_data="buy_numbers")],[InlineKeyboardButton("BOOST 🚀 - LIVE", callback_data="boost")],[InlineKeyboardButton("Wallet 💰", callback_data="wallet"), InlineKeyboardButton("Profile 👤", callback_data="profile")],[InlineKeyboardButton("Referral 🎁", callback_data="referral"), InlineKeyboardButton("Help 🛠️", callback_data="help")]]
     if getattr(user,"username",None) and is_admin(user.username): kb.append([InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")])
@@ -574,7 +596,7 @@ async def buy_log_now(update, context, pid):
     conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (price,price,q.from_user.id))
     conn.execute("UPDATE log_stock SET status='sold', buyer_id=?, sold_at=? WHERE id=?", (q.from_user.id, datetime.now().strftime("%Y-%m-%d %H:%M"), stock_id)); conn.commit(); conn.close()
     add_tx(q.from_user.id, -price, "purchase", "Bought "+title)
-    try: await notify_all_admins(context.bot, "🛒 NEW LOG ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nProduct: "+title+"\nPrice: N"+format(price,",")+"\nCategory: "+cat+"\nLog: "+str(backend)[:200])
+    try: await notify_all_admins(context.bot, "🛒 NEW LOG ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nProduct: "+title+"\nPrice: N"+format(price,",")+"\nCategory: "+cat)
     except: pass
     await q.edit_message_text("Success ✅ - LIVE STOCK 🟢\n\n"+title+"\nN"+format(price,",")+"\n\nYour Log:\n"+backend, reply_markup=back_home())
 async def show_buy_numbers(update, context):
@@ -602,7 +624,7 @@ async def show_countries_page(update, context, page, query):
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="country_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search 🔍", callback_data="search_country")]); kb.append([InlineKeyboardButton("My Numbers 📞", callback_data="my_numbers")]); kb.append([InlineKeyboardButton("Back ⬅️", callback_data="home")])
-    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountries ("+str(len(filtered))+") - USA first:"
+    text="BUY NUMBERS 📞 - LIVE 🟢\n\nChoose Country:"
     if query: text="BUY NUMBERS - LIVE\n\nSearch: "+query+" ("+str(len(filtered))+" found)"
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
@@ -615,50 +637,84 @@ async def show_sim_platforms(update, context, country_code):
 async def show_platforms_page(update, context, page, query):
     q=update.callback_query; prods=context.user_data.get("sim_prods",[]); country=context.user_data.get("sim_country","0")
     countries=dict(context.user_data.get("sim_countries",[])); cname=countries.get(country,country)
-    filtered=[(c,n,p) for c,n,p in prods if norm(query) in norm(n)] if query else prods
+    filtered=[(c,n,ops) for c,n,ops in prods if norm(query) in norm(n)] if query else prods
     per=8; start=page*per; chunk=filtered[start:start+per]
     kb=[]
-    for code,name,prov in chunk:
-        sell=calc_number_price(prov); kb.append([InlineKeyboardButton(display_platform(name)+" - N"+format(sell,","), callback_data="num_prod_"+str(code))])
+    for code,name,ops in chunk:
+        kb.append([InlineKeyboardButton(display_platform(name), callback_data="num_prod_"+str(code))])
     nav=[]
     if page>0: nav.append(InlineKeyboardButton("Prev", callback_data="sim_prod_page_"+str(page-1)))
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="sim_prod_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search 🔍", callback_data="search_sim_platform")]); kb.append([InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")])
-    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: "+display_country(cname)+" ("+str(len(filtered))+"):"
+    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: "+display_country(cname)+"\n\nChoose Platform:"
     if query: text="BUY NUMBERS - LIVE\n\n"+display_country(cname)+"\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
-async def buy_sim_number(update, context):
-    q=update.callback_query; await q.answer(); prod=q.data.replace("num_prod_",""); country=context.user_data.get("sim_country","0")
-    prods=context.user_data.get("sim_prods",[]); name=prod; prov=500
-    for c,n,p in prods:
-        if c==prod: name=n; prov=p
-    try:
-        fresh=fetch_platforms(country)
-        for c,n,p in fresh:
-            if c==prod: prov=p; name=n; break
-    except: pass
+async def show_servers(update, context, product_code):
+    q=update.callback_query; country=context.user_data.get("sim_country","0")
+    prods=context.user_data.get("sim_prods",[]); name=product_code
+    for c,n,ops in prods:
+        if c==product_code: name=n; break
+    context.user_data["sim_product"]=product_code; context.user_data["sim_product_name"]=name
+    servers=fetch_servers_for_product(country, product_code)
+    if not servers:
+        await q.edit_message_text("No server for this platform now. Try another.", reply_markup=back_home()); return
+    context.user_data["sim_servers"]=servers
+    countries=dict(context.user_data.get("sim_countries",[])); cname=display_country(countries.get(country,country))
+    kb=[]
+    # FIXED: No operator name, no (Server X), no (Virtual...) - only SERVER N: ₦price
+    for idx,(op,prov_price) in enumerate(servers):
+        sell=calc_number_price(prov_price)
+        kb.append([InlineKeyboardButton(f"SERVER {idx+1}: ₦{sell:,}", callback_data="num_server_"+str(op))])
+    kb.append([InlineKeyboardButton("Back ⬅️", callback_data="num_country_"+str(country))]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
+    text=f"BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: {cname}\nPlatform: {display_platform(name)}\n\nChoose Server - Live Price:\n\nTap one to buy that exact server."
+    try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
+    except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
+async def buy_sim_number_server(update, context, operator):
+    q=update.callback_query; await q.answer()
+    prod=context.user_data.get("sim_product",""); country=context.user_data.get("sim_country","0"); name=context.user_data.get("sim_product_name",prod)
+    servers=context.user_data.get("sim_servers",[]); prov=None; server_no=1
+    for idx,(op,pr) in enumerate(servers):
+        if str(op)==str(operator): prov=pr; server_no=idx+1; break
+    if prov is None:
+        servers2=fetch_servers_for_product(country, prod)
+        for idx,(op,pr) in enumerate(servers2):
+            if str(op)==str(operator): prov=pr; server_no=idx+1; context.user_data["sim_servers"]=servers2; break
+    if prov is None:
+        await q.edit_message_text("That server don finish. Choose another server.", reply_markup=back_home()); return
+    fresh=fetch_servers_for_product(country, prod)
+    for idx,(op,pr) in enumerate(fresh):
+        if str(op)==str(operator): prov=pr; server_no=idx+1; break
     sell=calc_number_price(prov); bal,_=get_balance(q.from_user.id)
     if bal<sell:
         kb=[[InlineKeyboardButton("Add Funds - Paystack 💰", callback_data="add_funds")],[InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")]]
-        await q.edit_message_text("Need N"+format(sell,",")+" for "+name+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
-    success,phone,ext_id,exp,err=buy_number(country, prod)
+        await q.edit_message_text("Need N"+format(sell,",")+" for "+name+" SERVER "+str(server_no)+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
+    success,phone,ext_id,exp,err,real_price,real_op=buy_number(country, prod, operator)
     if not success:
         await q.edit_message_text("Failed: "+err+"\n\nNo money deducted.", reply_markup=back_home()); return
+    final_prov = real_price if real_price is not None else prov
+    final_sell = calc_number_price(final_prov)
+    if final_sell != sell:
+        if bal < final_sell:
+            cancel_number_strict(ext_id)
+            await q.edit_message_text(f"Price change for this server. Need N{final_sell:,}. No money deducted.", reply_markup=back_home()); return
+        sell = final_sell
     countries_dict=dict(context.user_data.get("sim_countries",[])); cname_show=display_country(countries_dict.get(country, country))
     conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (sell,sell,q.from_user.id))
     expires=now_ts()+(exp*60)
-    conn.execute("INSERT INTO number_orders (user_id, number_title, phone, price, status, expires_at, external_id, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)", (q.from_user.id, name+" ("+cname_show+")", phone, sell, expires, ext_id, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
-    add_tx(q.from_user.id, -sell, "purchase", "Bought "+name)
-    try: await notify_all_admins(context.bot, "📞 NEW NUMBER ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nService: "+name+"\nNumber: "+phone+"\nPrice: N"+format(sell,",")+"\nCountry: "+str(country)+"\nOrder ID: "+str(ext_id))
+    # FIXED: Title no show operator - only Platform (Country) - SERVER N
+    title_to_save = name+" ("+cname_show+") - SERVER "+str(server_no)
+    conn.execute("INSERT INTO number_orders (user_id, number_title, phone, price, status, expires_at, external_id, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)", (q.from_user.id, title_to_save, phone, sell, expires, ext_id, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
+    add_tx(q.from_user.id, -sell, "purchase", "Bought "+name+" SERVER "+str(server_no))
+    try: await notify_all_admins(context.bot, "📞 NEW NUMBER ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nService: "+name+" SERVER "+str(server_no)+"\nNumber: "+phone+"\nSell Price: N"+format(sell,",")+"\nCountry: "+str(country)+"\nOrder ID: "+str(ext_id))
     except: pass
     conn2=db(); last=conn2.execute("SELECT id FROM number_orders WHERE user_id=? ORDER BY id DESC LIMIT 1", (q.from_user.id,)).fetchone(); conn2.close()
     last_id=last[0] if last else ""
     kb=[[InlineKeyboardButton("Check Code ✅", callback_data="my_numbers")],[InlineKeyboardButton("Cancel This Number ❌", callback_data="cancel_one_"+str(last_id))],[InlineKeyboardButton("Home 🏠", callback_data="home")]]
-    msg="Purchase successful! ✅\n\nService: "+display_platform(name)+" ("+cname_show+")\nNumber: `"+phone+"`\nCode: _waiting "+str(exp)+"mins..._\n\nPrice: N"+format(sell,",")
+    msg="Purchase successful! ✅\n\nService: "+display_platform(name)+" ("+cname_show+") - SERVER "+str(server_no)+"\nNumber: `"+phone+"`\nCode: _waiting "+str(exp)+"mins..._\n\nPrice: N"+format(sell,",")
     try: await q.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
-    except: await q.edit_message_text("Purchase successful! ✅\n\nService: "+name+" ("+cname_show+")\nNumber: "+phone+"\nCode: waiting "+str(exp)+"mins...\nPrice: N"+format(sell,","), reply_markup=InlineKeyboardMarkup(kb))
+    except: await q.edit_message_text("Purchase successful! ✅\n\nService: "+name+" ("+cname_show+") - SERVER "+str(server_no)+"\nNumber: "+phone+"\nCode: waiting "+str(exp)+"mins...\nPrice: N"+format(sell,","), reply_markup=InlineKeyboardMarkup(kb))
 async def show_my_numbers(update, context):
     q=update.callback_query; await q.answer(); await check_expired(q.from_user.id)
     conn=db(); rows=conn.execute("SELECT id, number_title, phone, price, status, expires_at, external_id FROM number_orders WHERE user_id=? ORDER BY id DESC LIMIT 5", (q.from_user.id,)).fetchall(); conn.close()
@@ -912,7 +968,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         page=int(data.replace("sim_prod_page_","")); await show_platforms_page(update, context, page, "")
     elif data=="search_sim_platform":
         context.user_data["awaiting"]="search_sim_platform"; await q.answer(); await q.edit_message_text("Type platform.\nExample: WhatsApp", reply_markup=back_home())
-    elif data.startswith("num_prod_"): await buy_sim_number(update, context)
+    elif data.startswith("num_prod_"): await show_servers(update, context, data.replace("num_prod_",""))
+    elif data.startswith("num_server_"): await buy_sim_number_server(update, context, data.replace("num_server_",""))
     elif data=="my_numbers": await show_my_numbers(update, context)
     elif data=="cancel_number" or data.startswith("cancel_one_"): await cancel_number_cb(update, context)
     elif data=="boost": await show_boost(update, context)
@@ -970,7 +1027,6 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     awaiting=context.user_data.get("awaiting")
     if not awaiting:
         await msg.reply_text("Tap button below to continue 👇", reply_markup=main_menu(user)); return
-    # REAL SEARCH - all return real buttons, no dead message
     if awaiting=="search_boost_service":
         context.user_data["awaiting"]=None
         services=context.user_data.get("boost_filtered_services",[]) or context.user_data.get("boost_services",[])
@@ -1001,16 +1057,13 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if awaiting=="search_sim_platform":
         context.user_data["awaiting"]=None
         prods=context.user_data.get("sim_prods",[])
-        filtered=[(c,n,p) for c,n,p in prods if text.lower() in n.lower()]
+        filtered=[(c,n,ops) for c,n,ops in prods if text.lower() in n.lower()]
         if not filtered: await msg.reply_text("No platform match '"+text+"'. Try: WhatsApp, Telegram", reply_markup=back_home()); return
-        kb=[]
-        for code,name,prov in filtered[:8]:
-            sell=calc_number_price(prov); kb.append([InlineKeyboardButton(f"{name} - N{sell:,}", callback_data="num_prod_"+str(code))])
+        kb=[[InlineKeyboardButton(f"{n}", callback_data="num_prod_"+str(c))] for c,n,ops in filtered[:8]]
         kb.append([InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
         await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_logs":
         context.user_data["awaiting"]=None
-        cats=get_log_categories()
         conn=db(); rows=conn.execute("SELECT id, title, price FROM log_products WHERE title LIKE ? OR category LIKE ? ORDER BY id DESC LIMIT 8", ("%"+text+"%","%"+text+"%")).fetchall(); conn.close()
         if not rows: await msg.reply_text("No log match '"+text+"'. Try: Facebook", reply_markup=back_home()); return
         kb=[[InlineKeyboardButton(f"{t} - N{p:,}", callback_data="log_prod_"+str(pid))] for pid,t,p in rows]

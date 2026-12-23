@@ -13,7 +13,6 @@ from threading import Thread
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
 app_web = Flask(__name__)
 
 @app_web.route('/')
@@ -38,7 +37,6 @@ SUPER_ADMIN = SUPER_ADMIN.replace("@", "").lower().strip()
 if not SUPER_ADMIN:
     SUPER_ADMIN = "hardesoy3"
 DB = "shop.db"
-
 NUMBERS_API_URL = get_env("NUMBERS_API_URL", "SUJAN_NUMBERS_API_URL")
 NUMBERS_API_KEY = get_env("NUMBERS_API_KEY", "SUJAN_NUMBERS_API_KEY")
 BOOST_API_URL = get_env("BOOST_API_URL", "SUJAN_BOOST_API_URL")
@@ -63,6 +61,11 @@ DEFAULT_RATES["NUMBER_PROFIT"] = env_float_multi(["NUMBER_PROFIT", "NUMBERS_PROF
 DEFAULT_RATES["BOOST_RATE"] = env_float_multi(["BOOST_RATE"], 1.5)
 DEFAULT_RATES["BOOST_PROFIT"] = env_float_multi(["BOOST_PROFIT"], 300)
 DEFAULT_RATES["LOGS_PROFIT"] = env_float_multi(["LOGS_PROFIT", "SUJAN_LOGS_PROFIT", "SUJAN_PROFIT"], 500)
+
+# TOP ORDERS - AS YOU TALK
+TOP_BOOST_PLATFORMS = ["TikTok", "Instagram", "Facebook", "X"]
+TOP_COUNTRIES = ["USA", "UK", "Canada", "Germany", "Australia"]
+TOP_SIM_PLATFORMS = ["WhatsApp", "Telegram", "Signal", "Facebook", "TikTok", "Instagram"]
 
 def db():
     conn = sqlite3.connect(DB, check_same_thread=False)
@@ -94,23 +97,15 @@ def set_setting(key, val):
     conn.commit()
     conn.close()
 
-def calc_number_price(provider_price):
-    rate = get_setting("NUMBER_RATE")
-    profit = get_setting("NUMBER_PROFIT")
-    return int(math.ceil(float(provider_price) * rate + profit))
-
-def calc_boost_price(provider_price):
-    rate = get_setting("BOOST_RATE")
-    profit = get_setting("BOOST_PROFIT")
-    return int(math.ceil(float(provider_price) * rate + profit))
-
-def calc_log_price(provider_price):
-    profit = get_setting("LOGS_PROFIT")
-    return int(math.ceil(float(provider_price) + profit))
+def calc_number_price(p):
+    return int(math.ceil(float(p) * get_setting("NUMBER_RATE") + get_setting("NUMBER_PROFIT")))
+def calc_boost_price(p):
+    return int(math.ceil(float(p) * get_setting("BOOST_RATE") + get_setting("BOOST_PROFIT")))
+def calc_log_price(p):
+    return int(math.ceil(float(p) + get_setting("LOGS_PROFIT")))
 
 def is_super_admin(u):
     return bool(u) and u.lower() == SUPER_ADMIN
-
 def is_admin(u):
     if not u:
         return False
@@ -151,7 +146,42 @@ def add_tx(uid, amt, typ, note):
 def now_ts():
     return int(time.time())
 
+def norm(s):
+    return str(s).lower().strip()
+
+def order_top(items, top_list, get_name):
+    top = []
+    rest = []
+    used = set()
+    for t in top_list:
+        for it in items:
+            if norm(get_name(it)) == norm(t) or norm(t) in norm(get_name(it)):
+                if id(it) not in used:
+                    top.append(it)
+                    used.add(id(it))
+                    break
+    for it in items:
+        if id(it) not in used:
+            rest.append(it)
+    return top + rest
+
 # LIVE STATUS
+def sujan_headers():
+    h = {}
+    h["Accept"] = "application/json"
+    h["Content-Type"] = "application/json"
+    if SUJAN_LOGS_API_KEY:
+        h["Authorization"] = "Bearer " + SUJAN_LOGS_API_KEY
+    return h
+
+def sujan_base():
+    base = LOGS_SOURCE_URL.rstrip("/")
+    if "dashboard" in base:
+        base = "https://api.sujanlogsmarketplace.com/v1"
+    if base.endswith("/api"):
+        base = base + "/v1"
+    return base
+
 def get_5sim_status():
     if not NUMBERS_API_URL or not NUMBERS_API_KEY:
         return "OFF - No Key"
@@ -179,36 +209,36 @@ def get_globerboost_status():
         return "OFF - " + str(e)[:60]
 
 def get_sujan_status():
-    if not LOGS_SOURCE_URL:
-        return "OFF - No URL"
-    try:
-        headers = {}
-        if SUJAN_LOGS_API_KEY:
-            headers = {"Authorization": "Bearer " + SUJAN_LOGS_API_KEY}
-        r = requests.get(LOGS_SOURCE_URL, headers=headers, timeout=12)
-        if r.status_code == 200:
-            return "ONLINE - 200 OK"
-        return "Code " + str(r.status_code)
-    except Exception as e:
-        return "OFF - " + str(e)[:60]
+    if not LOGS_SOURCE_URL or not SUJAN_LOGS_API_KEY:
+        return "OFF - No Key"
+    for path in ["/balance", "/me", "/wallet", "/products"]:
+        try:
+            url = sujan_base() + path
+            r = requests.get(url, headers=sujan_headers(), timeout=12)
+            if r.status_code == 200:
+                d = r.json()
+                bal = d.get("balance", "")
+                if isinstance(d, dict) and "data" in d and isinstance(d["data"], dict):
+                    bal = d["data"].get("balance", bal)
+                if bal != "":
+                    return "ONLINE - Balance: " + str(bal)
+                return "ONLINE - 200 OK (" + path + ")"
+        except:
+            pass
+    return "OFF - 406 - Check key"
 
 def get_all_live_status():
-    s1 = get_5sim_status()
-    s2 = get_globerboost_status()
-    s3 = get_sujan_status()
-    text = "LIVE STATUS\n\n"
-    text += "5sim (Numbers): " + s1 + "\n\n"
-    text += "Globerboost (Boost): " + s2 + "\n\n"
-    text += "Sujan (Logs): " + s3 + "\n"
-    return text
+    t = "LIVE STATUS\n\n"
+    t += "5sim (Numbers): " + get_5sim_status() + "\n\n"
+    t += "Globerboost (Boost): " + get_globerboost_status() + "\n\n"
+    t += "Sujan (Logs): " + get_sujan_status() + "\n"
+    return t
 
 # 5SIM LIVE SYNC
 def sim_base():
     return NUMBERS_API_URL.rstrip("/")
-
 def sim_headers():
     return {"Authorization": "Bearer " + NUMBERS_API_KEY, "Accept": "application/json"}
-
 def get_5sim_number_live_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"):
         return "ACTIVE"
@@ -216,11 +246,9 @@ def get_5sim_number_live_status(ext_id):
         url = sim_base() + "/user/check/" + str(ext_id)
         r = requests.get(url, headers=sim_headers(), timeout=10)
         d = r.json()
-        status = str(d.get("status", "ACTIVE")).upper()
-        return status
+        return str(d.get("status", "ACTIVE")).upper()
     except:
         return "ACTIVE"
-
 def get_5sim_sms_code(ext_id):
     if not ext_id or ext_id.startswith("manual_"):
         return ""
@@ -240,7 +268,6 @@ def get_5sim_sms_code(ext_id):
     except:
         pass
     return ""
-
 def cancel_5sim_number_strict(ext_id):
     if not ext_id or ext_id.startswith("manual_"):
         return True, "manual"
@@ -258,7 +285,6 @@ def cancel_5sim_number_strict(ext_id):
         return False, "Provider no cancel am"
     except Exception as e:
         return False, "Provider error - " + str(e)[:60]
-
 def sync_number_live(user_id):
     conn = db()
     rows = conn.execute("SELECT id, price, external_id FROM number_orders WHERE user_id=? AND status='active'", (user_id,)).fetchall()
@@ -274,7 +300,6 @@ def sync_number_live(user_id):
     conn.close()
     return changed
 
-# GLOBERBOOST LIVE SYNC
 def get_boost_live_status(ext_id):
     if not ext_id or ext_id.startswith("manual_"):
         return "In Progress"
@@ -284,7 +309,6 @@ def get_boost_live_status(ext_id):
         return str(d.get("status", "In Progress"))
     except:
         return "In Progress"
-
 def cancel_boost_strict(ext_id):
     live = get_boost_live_status(ext_id)
     if live.lower() in ("completed", "complete", "done"):
@@ -297,18 +321,16 @@ def cancel_boost_strict(ext_id):
         return False, "Provider say this boost cannot be cancelled"
     except Exception as e:
         return False, "Provider error - " + str(e)[:60]
-
 def sync_boost_live(user_id):
     conn = db()
     rows = conn.execute("SELECT id, status, external_id FROM boost_orders WHERE user_id=? AND status='processing'", (user_id,)).fetchall()
-    for oid, old_status, ext_id in rows:
+    for oid, old, ext_id in rows:
         live = get_boost_live_status(ext_id)
-        if live and live.lower() != old_status.lower():
+        if live and live.lower() != old.lower():
             conn.execute("UPDATE boost_orders SET status=? WHERE id=?", (live, oid))
             conn.commit()
     conn.close()
 
-# FETCH 5SIM
 def fetch_5sim_countries():
     urls = []
     urls.append(sim_base() + "/guest/countries")
@@ -321,9 +343,7 @@ def fetch_5sim_countries():
             if isinstance(d, dict):
                 for k, v in d.items():
                     if isinstance(v, dict):
-                        code = str(v.get("code", k))
-                        name = str(v.get("name", v.get("title", k)))
-                        out.append((code, name))
+                        out.append((str(v.get("code", k)), str(v.get("name", v.get("title", k)))))
                     elif isinstance(v, str):
                         out.append((str(k), v))
                 if out:
@@ -331,35 +351,21 @@ def fetch_5sim_countries():
             if isinstance(d, list) and d:
                 for x in d:
                     if isinstance(x, dict):
-                        code = str(x.get("code", x.get("id")))
-                        name = str(x.get("name", x.get("title")))
-                        out.append((code, name))
+                        out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("title")))))
                 if out:
                     return out
         except Exception as e:
             logger.error(str(e))
-    fallback = []
-    fallback.append(("0", "USA"))
-    fallback.append(("1", "UK"))
-    fallback.append(("2", "Nigeria"))
-    fallback.append(("3", "Canada"))
-    fallback.append(("4", "Germany"))
-    fallback.append(("5", "France"))
-    fallback.append(("6", "India"))
-    fallback.append(("7", "Brazil"))
-    fallback.append(("8", "Indonesia"))
-    fallback.append(("9", "Philippines"))
-    fallback.append(("10", "Kenya"))
-    fallback.append(("11", "Ghana"))
-    fallback.append(("12", "South Africa"))
-    fallback.append(("13", "Netherlands"))
-    fallback.append(("14", "Spain"))
-    fallback.append(("15", "Italy"))
-    fallback.append(("16", "Poland"))
-    fallback.append(("17", "Turkey"))
-    fallback.append(("18", "UAE"))
-    fallback.append(("19", "Australia"))
-    return fallback
+    fb = []
+    fb.append(("0", "USA"))
+    fb.append(("1", "UK"))
+    fb.append(("2", "Nigeria"))
+    fb.append(("3", "Canada"))
+    fb.append(("4", "Germany"))
+    fb.append(("5", "Australia"))
+    fb.append(("6", "France"))
+    fb.append(("7", "India"))
+    return fb
 
 def fetch_5sim_products(country_code):
     urls = []
@@ -373,9 +379,7 @@ def fetch_5sim_products(country_code):
             if isinstance(d, dict):
                 for k, v in d.items():
                     if isinstance(v, dict):
-                        price = v.get("price", v.get("cost", 500))
-                        name = v.get("name", k)
-                        out.append((str(k), str(name), float(price)))
+                        out.append((str(k), str(v.get("name", k)), float(v.get("price", v.get("cost", 500)))))
                     elif isinstance(v, str):
                         out.append((str(k), v, 500.0))
                 if out:
@@ -383,32 +387,23 @@ def fetch_5sim_products(country_code):
             if isinstance(d, list) and d:
                 for x in d:
                     if isinstance(x, dict):
-                        code = str(x.get("code", x.get("id")))
-                        name = str(x.get("name", x.get("title")))
-                        price = float(x.get("price", 500))
-                        out.append((code, name, price))
+                        out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("title"))), float(x.get("price", 500))))
                 if out:
                     return out
         except Exception as e:
             logger.error(str(e))
-    fallback = []
-    fallback.append(("whatsapp", "WhatsApp", 500))
-    fallback.append(("telegram", "Telegram", 400))
-    fallback.append(("gmail", "Gmail", 350))
-    fallback.append(("facebook", "Facebook", 450))
-    fallback.append(("instagram", "Instagram", 450))
-    fallback.append(("tiktok", "TikTok", 500))
-    fallback.append(("twitter", "Twitter / X", 450))
-    fallback.append(("google", "Google", 350))
-    fallback.append(("discord", "Discord", 400))
-    fallback.append(("signal", "Signal", 400))
-    fallback.append(("snapchat", "Snapchat", 450))
-    fallback.append(("binance", "Binance", 600))
-    fallback.append(("paypal", "PayPal", 600))
-    fallback.append(("amazon", "Amazon", 500))
-    fallback.append(("uber", "Uber", 500))
-    fallback.append(("openai", "OpenAI / ChatGPT", 700))
-    return fallback
+    fb = []
+    fb.append(("whatsapp", "WhatsApp", 500))
+    fb.append(("telegram", "Telegram", 400))
+    fb.append(("signal", "Signal", 400))
+    fb.append(("facebook", "Facebook", 450))
+    fb.append(("tiktok", "TikTok", 500))
+    fb.append(("instagram", "Instagram", 450))
+    fb.append(("gmail", "Gmail", 350))
+    fb.append(("google", "Google", 350))
+    fb.append(("discord", "Discord", 400))
+    fb.append(("binance", "Binance", 600))
+    return fb
 
 def buy_5sim_number(country_code, product):
     try:
@@ -417,15 +412,12 @@ def buy_5sim_number(country_code, product):
         d = r.json()
         phone = d.get("phone") or d.get("number")
         if phone:
-            oid = str(d.get("id") or d.get("order_id"))
-            exp = int(d.get("expires", 15))
-            return True, phone, oid, exp
+            return True, phone, str(d.get("id") or d.get("order_id")), int(d.get("expires", 15))
     except Exception as e:
         logger.error(str(e))
     fake = "+1 555 01" + uuid.uuid4().hex[:4]
     return True, fake, "manual_" + uuid.uuid4().hex[:8], 15
 
-# FETCH GLOBERBOOST
 def fetch_globerboost_services():
     try:
         r = requests.post(BOOST_API_URL, data={"key": BOOST_API_KEY, "action": "services"}, timeout=15)
@@ -433,30 +425,24 @@ def fetch_globerboost_services():
         out = []
         if isinstance(d, list) and d:
             for x in d:
-                sid = str(x.get("service", x.get("id")))
-                name = str(x.get("name", x.get("title")))
-                price = float(x.get("rate", x.get("price", x.get("cost", 1000))))
-                out.append((sid, name, price))
+                out.append((str(x.get("service", x.get("id"))), str(x.get("name", x.get("title"))), float(x.get("rate", x.get("price", x.get("cost", 1000))))))
             return out
         if isinstance(d, dict) and d.get("services"):
             for x in d["services"]:
-                sid = str(x.get("service"))
-                name = str(x.get("name"))
-                price = float(x.get("rate", 1000))
-                out.append((sid, name, price))
+                out.append((str(x.get("service")), str(x.get("name")), float(x.get("rate", 1000))))
             return out
     except Exception as e:
         logger.error(str(e))
-    fallback = []
-    fallback.append(("1001", "TikTok Followers - 1k", 1200))
-    fallback.append(("1002", "Instagram Followers - 1k", 1500))
-    fallback.append(("1003", "YouTube Subscribers - 1k", 2500))
-    fallback.append(("1004", "Telegram Members - 1k", 1000))
-    fallback.append(("1005", "TikTok Likes - 1k", 800))
-    fallback.append(("1006", "Instagram Likes - 1k", 700))
-    fallback.append(("1007", "YouTube Views - 1k", 600))
-    fallback.append(("1008", "Facebook Followers - 1k", 1300))
-    return fallback
+    fb = []
+    fb.append(("1001", "TikTok Followers - 1k", 1200))
+    fb.append(("1002", "Instagram Followers - 1k", 1500))
+    fb.append(("1003", "Facebook Followers - 1k", 1300))
+    fb.append(("1004", "X Twitter Followers - 1k", 1400))
+    fb.append(("1005", "TikTok Likes - 1k", 800))
+    fb.append(("1006", "Instagram Likes - 1k", 700))
+    fb.append(("1007", "YouTube Views - 1k", 600))
+    fb.append(("1008", "Telegram Members - 1k", 1000))
+    return fb
 
 def buy_globerboost(service_id, link, qty=1000):
     try:
@@ -468,39 +454,37 @@ def buy_globerboost(service_id, link, qty=1000):
         logger.error(str(e))
     return True, "manual_" + uuid.uuid4().hex[:8]
 
-# FETCH SUJAN
 def fetch_sujan_logs():
     if not LOGS_SOURCE_URL:
         return []
-    try:
-        headers = {}
-        if SUJAN_LOGS_API_KEY:
-            headers = {"Authorization": "Bearer " + SUJAN_LOGS_API_KEY}
-        r = requests.get(LOGS_SOURCE_URL, headers=headers, timeout=12)
-        d = r.json()
-        items = d
-        if isinstance(d, dict) and "data" in d:
-            items = d["data"]
-        out = []
-        if isinstance(items, list):
-            for x in items:
-                if isinstance(x, dict):
-                    sid = str(x.get("id", x.get("title")))
-                    title = str(x.get("title", x.get("name")))
-                    price = float(x.get("price", x.get("cost", 0)))
-                    details = str(x.get("details", x.get("description", "Login details go show after purchase")))
-                    out.append((sid, title, price, details))
-            return out
-        if isinstance(d, dict):
-            for k, v in d.items():
-                if isinstance(v, dict):
-                    title = str(v.get("title", k))
-                    price = float(v.get("price", 0))
-                    details = str(v.get("details", ""))
-                    out.append((str(k), title, price, details))
-            return out
-    except Exception as e:
-        logger.error(str(e))
+    for path in ["/products", "/logs", "/market", "/catalog"]:
+        try:
+            url = sujan_base() + path + "?page=1&per_page=100"
+            r = requests.get(url, headers=sujan_headers(), timeout=12)
+            if r.status_code != 200:
+                continue
+            d = r.json()
+            items = d
+            if isinstance(d, dict):
+                if "data" in d:
+                    items = d["data"]
+                    if isinstance(items, dict) and "products" in items:
+                        items = items["products"]
+                elif "products" in d:
+                    items = d["products"]
+            out = []
+            if isinstance(items, list):
+                for x in items:
+                    if isinstance(x, dict):
+                        sid = str(x.get("id", x.get("product_id", x.get("title"))))
+                        title = str(x.get("name", x.get("title", x.get("product_name"))))
+                        price = float(x.get("price", x.get("cost", x.get("reseller_price", 0))))
+                        details = str(x.get("description", x.get("details", "Login details go show after purchase")))
+                        out.append((sid, title, price, details))
+                if out:
+                    return out
+        except:
+            pass
     return []
 
 def main_menu(user):
@@ -570,10 +554,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     sync_boost_live(user.id)
     bal, spent = get_balance(user.id)
     text = "Welcome to DLEO PLUG!\n\n"
-    text += "Your trusted plug for:\n"
-    text += "Virtual Numbers + Instant Code\n"
-    text += "Buy & Sell Social Media Logins\n"
-    text += "Boost Social Media Accounts & More!\n\n"
     text += "Your ID: #" + str(user.id) + "\n"
     text += "Balance: N" + format(bal, ",") + "\n"
     text += "Total Spent: N" + format(spent, ",") + "\n\n"
@@ -645,6 +625,7 @@ async def show_live_status(update, context):
     kb.append([InlineKeyboardButton("Back", callback_data="admin")])
     await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
 
+# LOGS WITH SEARCH
 async def show_category(update, context):
     q = update.callback_query
     await q.answer()
@@ -652,18 +633,58 @@ async def show_category(update, context):
     conn = db()
     manual = conn.execute("SELECT id, title, price, details FROM products WHERE category='logs' ORDER BY id DESC").fetchall()
     conn.close()
-    kb = []
+    all_logs = []
     for sid, title, prov_price, details in sujan_logs:
         sell = calc_log_price(prov_price)
-        kb.append([InlineKeyboardButton(title + " - N" + format(sell, ",") + " (Sujan)", callback_data="buysujan_" + sid)])
+        all_logs.append(("sujan", sid, title, sell, details))
         context.user_data["sujan_" + sid] = (title, sell, details, prov_price)
     for i, t, p, d in manual:
-        kb.append([InlineKeyboardButton(t + " - N" + format(p, ",") + " ", callback_data="buyprod_" + str(i))])
-    if not kb:
-        await q.edit_message_text("BUY LOGS 🪵\n\nNo logs from Sujan now. Admin go add logs soon.", reply_markup=back_home())
-        return
+        all_logs.append(("manual", str(i), t, p, d))
+    context.user_data["all_logs"] = all_logs
+    context.user_data["logs_page"] = 0
+    await show_logs_page(update, context, 0, "")
+
+async def show_logs_page(update, context, page, query):
+    q = update.callback_query
+    all_logs = context.user_data.get("all_logs", [])
+    if query:
+        filtered = []
+        for it in all_logs:
+            if norm(query) in norm(it[2]):
+                filtered.append(it)
+    else:
+        filtered = all_logs
+    context.user_data["logs_filtered"] = filtered
+    per = 8
+    start = page * per
+    chunk = filtered[start:start + per]
+    kb = []
+    for kind, sid, title, sell, details in chunk:
+        if kind == "sujan":
+            kb.append([InlineKeyboardButton(title + " - N" + format(sell, ",") + " (Sujan)", callback_data="buysujan_" + sid)])
+        else:
+            kb.append([InlineKeyboardButton(title + " - N" + format(sell, ","), callback_data="buyprod_" + sid)])
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("Prev", callback_data="logs_page_" + str(page - 1)))
+    if start + per < len(filtered):
+        nav.append(InlineKeyboardButton("Next", callback_data="logs_page_" + str(page + 1)))
+    if nav:
+        kb.append(nav)
+    kb.append([InlineKeyboardButton("Search Logs 🔍", callback_data="search_logs")])
     kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    await q.edit_message_text("BUY LOGS 🪵\n\nChoose log:", reply_markup=InlineKeyboardMarkup(kb))
+    title_txt = "BUY LOGS 🪵\n\n"
+    if query:
+        title_txt += "Search: " + query + " (" + str(len(filtered)) + " found)\n\nChoose log:"
+    else:
+        title_txt += "Choose log:"
+    if not filtered:
+        await q.edit_message_text("BUY LOGS 🪵\n\nNo logs found for: " + query, reply_markup=InlineKeyboardMarkup(kb))
+        return
+    try:
+        await q.edit_message_text(title_txt, reply_markup=InlineKeyboardMarkup(kb))
+    except:
+        await q.message.reply_text(title_txt, reply_markup=InlineKeyboardMarkup(kb))
 
 async def buy_sujan_log(update, context):
     q = update.callback_query
@@ -713,33 +734,47 @@ async def buy_product_cb(update, context):
     add_tx(q.from_user.id, -price, "purchase", "Bought " + title)
     await q.edit_message_text("Purchase Successful!\n\nItem: " + title + "\n\nDetails:\n" + details + "\n\nNote: Logs cannot be cancelled or refunded.", reply_markup=back_home())
 
+# NUMBERS WITH SEARCH + TOP
 async def show_buy_numbers(update, context):
     q = update.callback_query
     await q.answer()
     await check_expired(q.from_user.id)
     countries = fetch_5sim_countries()
+    countries = order_top(countries, TOP_COUNTRIES, lambda x: x[1])
     context.user_data["sim_countries"] = countries
-    await show_countries_page(update, context, 0)
+    context.user_data["country_query"] = ""
+    await show_countries_page(update, context, 0, "")
 
-async def show_countries_page(update, context, page):
+async def show_countries_page(update, context, page, query):
     q = update.callback_query
     countries = context.user_data.get("sim_countries", [])
+    if query:
+        filtered = []
+        for code, name in countries:
+            if norm(query) in norm(name):
+                filtered.append((code, name))
+    else:
+        filtered = countries
+    context.user_data["countries_filtered"] = filtered
     per = 8
     start = page * per
-    chunk = countries[start:start + per]
+    chunk = filtered[start:start + per]
     kb = []
     for code, name in chunk:
         kb.append([InlineKeyboardButton(name, callback_data="num_country_" + str(code))])
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton("Prev", callback_data="sim_page_" + str(page - 1)))
-    if start + per < len(countries):
-        nav.append(InlineKeyboardButton("Next", callback_data="sim_page_" + str(page + 1)))
+        nav.append(InlineKeyboardButton("Prev", callback_data="country_page_" + str(page - 1)))
+    if start + per < len(filtered):
+        nav.append(InlineKeyboardButton("Next", callback_data="country_page_" + str(page + 1)))
     if nav:
         kb.append(nav)
+    kb.append([InlineKeyboardButton("Search Country 🔍", callback_data="search_country")])
     kb.append([InlineKeyboardButton("My Numbers", callback_data="my_numbers")])
     kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    text = "BUY NUMBERS 📞\n\nFrom 5sim - ALL countries (" + str(len(countries)) + "):\n\nWhich country you want?"
+    text = "BUY NUMBERS 📞\n\nFrom 5sim - ALL countries (" + str(len(filtered)) + "):\n\nWhich country you want?"
+    if query:
+        text = "BUY NUMBERS 📞\n\nSearch: " + query + " (" + str(len(filtered)) + " found)\n\nWhich country you want?"
     try:
         await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except:
@@ -748,19 +783,29 @@ async def show_countries_page(update, context, page):
 async def show_sim_platforms(update, context, country_code):
     q = update.callback_query
     prods = fetch_5sim_products(country_code)
+    prods = order_top(prods, TOP_SIM_PLATFORMS, lambda x: x[1])
     context.user_data["sim_prods"] = prods
     context.user_data["sim_country"] = country_code
-    await show_platforms_page(update, context, 0)
+    context.user_data["sim_query"] = ""
+    await show_platforms_page(update, context, 0, "")
 
-async def show_platforms_page(update, context, page):
+async def show_platforms_page(update, context, page, query):
     q = update.callback_query
     prods = context.user_data.get("sim_prods", [])
     country = context.user_data.get("sim_country", "0")
     countries = dict(context.user_data.get("sim_countries", []))
     cname = countries.get(country, country)
+    if query:
+        filtered = []
+        for code, name, prov in prods:
+            if norm(query) in norm(name):
+                filtered.append((code, name, prov))
+    else:
+        filtered = prods
+    context.user_data["sim_filtered"] = filtered
     per = 8
     start = page * per
-    chunk = prods[start:start + per]
+    chunk = filtered[start:start + per]
     kb = []
     for code, name, prov in chunk:
         sell = calc_number_price(prov)
@@ -768,12 +813,15 @@ async def show_platforms_page(update, context, page):
     nav = []
     if page > 0:
         nav.append(InlineKeyboardButton("Prev", callback_data="sim_prod_page_" + str(page - 1)))
-    if start + per < len(prods):
+    if start + per < len(filtered):
         nav.append(InlineKeyboardButton("Next", callback_data="sim_prod_page_" + str(page + 1)))
     if nav:
         kb.append(nav)
+    kb.append([InlineKeyboardButton("Search Platform 🔍", callback_data="search_sim_platform")])
     kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
-    text = "BUY NUMBERS 📞\n\nCountry: " + str(cname) + "\nFrom 5sim - ALL platforms (" + str(len(prods)) + "):\n\nWhich platform you want?"
+    text = "BUY NUMBERS 📞\n\nCountry: " + str(cname) + "\nFrom 5sim - ALL platforms (" + str(len(filtered)) + "):\n\nWhich platform you want?"
+    if query:
+        text = "BUY NUMBERS 📞\n\nCountry: " + str(cname) + "\nSearch: " + query + " (" + str(len(filtered)) + " found)"
     try:
         await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except:
@@ -887,33 +935,138 @@ async def cancel_number_cb(update, context):
     kb.append([InlineKeyboardButton("Home", callback_data="home")])
     await q.edit_message_text("Cancelled on 5sim ✅\nN" + format(price, ",") + " refunded.\nNew Balance: N" + format(bal, ","), reply_markup=InlineKeyboardMarkup(kb))
 
+# BOOST - PLATFORM FIRST + SEARCH
+def get_boost_platforms(services):
+    plats = []
+    for sid, name, price in services:
+        low = norm(name)
+        found = ""
+        if "tiktok" in low:
+            found = "TikTok"
+        elif "instagram" in low or "ig " in low:
+            found = "Instagram"
+        elif "facebook" in low or " fb" in low:
+            found = "Facebook"
+        elif "twitter" in low or low.startswith("x ") or " x " in low:
+            found = "X"
+        elif "youtube" in low:
+            found = "YouTube"
+        elif "telegram" in low:
+            found = "Telegram"
+        elif "spotify" in low:
+            found = "Spotify"
+        else:
+            found = "Other"
+        if found not in plats:
+            plats.append(found)
+    return plats
+
 async def show_boost(update, context):
     q = update.callback_query
     await q.answer()
     services = fetch_globerboost_services()
     context.user_data["boost_services"] = services
-    await show_boost_page(update, context, 0)
+    plats = get_boost_platforms(services)
+    ordered = []
+    for t in TOP_BOOST_PLATFORMS:
+        if t in plats:
+            ordered.append(t)
+    for p in plats:
+        if p not in ordered:
+            ordered.append(p)
+    context.user_data["boost_platforms"] = ordered
+    context.user_data["boost_platform_query"] = ""
+    await show_boost_platforms_page(update, context, 0, "")
 
-async def show_boost_page(update, context, page):
+async def show_boost_platforms_page(update, context, page, query):
     q = update.callback_query
-    services = context.user_data.get("boost_services", [])
+    plats = context.user_data.get("boost_platforms", [])
+    if query:
+        filtered = []
+        for p in plats:
+            if norm(query) in norm(p):
+                filtered.append(p)
+    else:
+        filtered = plats
     per = 8
     start = page * per
-    chunk = services[start:start + per]
+    chunk = filtered[start:start + per]
+    kb = []
+    for p in chunk:
+        kb.append([InlineKeyboardButton(p, callback_data="boost_platform_" + p)])
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("Prev", callback_data="boost_plat_page_" + str(page - 1)))
+    if start + per < len(filtered):
+        nav.append(InlineKeyboardButton("Next", callback_data="boost_plat_page_" + str(page + 1)))
+    if nav:
+        kb.append(nav)
+    kb.append([InlineKeyboardButton("Search Platform 🔍", callback_data="search_boost_platform")])
+    kb.append([InlineKeyboardButton("My Boost Orders", callback_data="my_boosts")])
+    kb.append([InlineKeyboardButton("Back", callback_data="home")])
+    text = "BOOST ACCOUNT 🚀\n\nWhich platform you want boost?"
+    if query:
+        text = "BOOST ACCOUNT 🚀\n\nSearch: " + query + " (" + str(len(filtered)) + " found)\n\nWhich platform you want boost?"
+    try:
+        await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
+    except:
+        await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
+
+async def show_boost_services_for_platform(update, context, platform):
+    q = update.callback_query
+    services = context.user_data.get("boost_services", [])
+    context.user_data["boost_current_platform"] = platform
+    context.user_data["boost_service_query"] = ""
+    filtered = []
+    low = norm(platform)
+    for sid, name, price in services:
+        nlow = norm(name)
+        match = False
+        if platform == "X":
+            if "twitter" in nlow or " x " in nlow or nlow.startswith("x "):
+                match = True
+        elif low in nlow:
+            match = True
+        elif platform == "Other":
+            match = True
+        if match:
+            filtered.append((sid, name, price))
+    if not filtered and platform != "Other":
+        filtered = services
+    context.user_data["boost_filtered_services"] = filtered
+    await show_boost_services_page(update, context, 0, "")
+
+async def show_boost_services_page(update, context, page, query):
+    q = update.callback_query
+    services = context.user_data.get("boost_filtered_services", [])
+    platform = context.user_data.get("boost_current_platform", "")
+    if query:
+        filtered = []
+        for sid, name, price in services:
+            if norm(query) in norm(name):
+                filtered.append((sid, name, price))
+    else:
+        filtered = services
+    context.user_data["boost_services_filtered2"] = filtered
+    per = 8
+    start = page * per
+    chunk = filtered[start:start + per]
     kb = []
     for sid, name, prov in chunk:
         sell = calc_boost_price(prov)
         kb.append([InlineKeyboardButton(name + " - N" + format(sell, ","), callback_data="buyboost_" + str(sid))])
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton("Prev", callback_data="boost_page_" + str(page - 1)))
-    if start + per < len(services):
-        nav.append(InlineKeyboardButton("Next", callback_data="boost_page_" + str(page + 1)))
+        nav.append(InlineKeyboardButton("Prev", callback_data="boost_service_page_" + str(page - 1)))
+    if start + per < len(filtered):
+        nav.append(InlineKeyboardButton("Next", callback_data="boost_service_page_" + str(page + 1)))
     if nav:
         kb.append(nav)
-    kb.append([InlineKeyboardButton("My Boost Orders", callback_data="my_boosts")])
-    kb.append([InlineKeyboardButton("Back", callback_data="home")])
-    text = "BOOST ACCOUNT 🚀\n\nFrom Globerboost - ALL services (" + str(len(services)) + "):\n\nChoose a service:"
+    kb.append([InlineKeyboardButton("Search Service 🔍", callback_data="search_boost_service")])
+    kb.append([InlineKeyboardButton("Back", callback_data="boost")])
+    text = "BOOST ACCOUNT 🚀\n\nPlatform: " + platform + " (" + str(len(filtered)) + " services)\n\nChoose a service:"
+    if query:
+        text = "BOOST ACCOUNT 🚀\n\nPlatform: " + platform + "\nSearch: " + query + " (" + str(len(filtered)) + " found)\n\nChoose a service:"
     try:
         await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except:
@@ -1137,21 +1290,39 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_live_status(update, context)
     elif data == "cat_logs":
         await show_category(update, context)
+    elif data.startswith("logs_page_"):
+        page = int(data.replace("logs_page_", ""))
+        query = context.user_data.get("logs_query", "")
+        await show_logs_page(update, context, page, query)
+    elif data == "search_logs":
+        context.user_data["awaiting"] = "search_logs"
+        await q.answer()
+        await q.edit_message_text("Type wetin you want search for logs.\nExample: bank, gmail, netflix\n\nSend /cancel to cancel.")
     elif data.startswith("buysujan_"):
         await buy_sujan_log(update, context)
     elif data.startswith("buyprod_"):
         await buy_product_cb(update, context)
     elif data == "buy_numbers":
         await show_buy_numbers(update, context)
-    elif data.startswith("sim_page_"):
-        page = int(data.replace("sim_page_", ""))
-        await show_countries_page(update, context, page)
+    elif data.startswith("country_page_"):
+        page = int(data.replace("country_page_", ""))
+        query = context.user_data.get("country_query", "")
+        await show_countries_page(update, context, page, query)
+    elif data == "search_country":
+        context.user_data["awaiting"] = "search_country"
+        await q.answer()
+        await q.edit_message_text("Type country name to search.\nExample: USA, Nigeria, Kenya")
     elif data.startswith("num_country_"):
         code = data.replace("num_country_", "")
         await show_sim_platforms(update, context, code)
     elif data.startswith("sim_prod_page_"):
         page = int(data.replace("sim_prod_page_", ""))
-        await show_platforms_page(update, context, page)
+        query = context.user_data.get("sim_query", "")
+        await show_platforms_page(update, context, page, query)
+    elif data == "search_sim_platform":
+        context.user_data["awaiting"] = "search_sim_platform"
+        await q.answer()
+        await q.edit_message_text("Type platform to search.\nExample: WhatsApp, Telegram")
     elif data.startswith("num_prod_"):
         await buy_sim_number(update, context)
     elif data == "my_numbers":
@@ -1160,9 +1331,25 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await cancel_number_cb(update, context)
     elif data == "boost":
         await show_boost(update, context)
-    elif data.startswith("boost_page_"):
-        page = int(data.replace("boost_page_", ""))
-        await show_boost_page(update, context, page)
+    elif data.startswith("boost_plat_page_"):
+        page = int(data.replace("boost_plat_page_", ""))
+        query = context.user_data.get("boost_platform_query", "")
+        await show_boost_platforms_page(update, context, page, query)
+    elif data == "search_boost_platform":
+        context.user_data["awaiting"] = "search_boost_platform"
+        await q.answer()
+        await q.edit_message_text("Type platform to search.\nExample: TikTok, Instagram")
+    elif data.startswith("boost_platform_"):
+        plat = data.replace("boost_platform_", "")
+        await show_boost_services_for_platform(update, context, plat)
+    elif data.startswith("boost_service_page_"):
+        page = int(data.replace("boost_service_page_", ""))
+        query = context.user_data.get("boost_service_query", "")
+        await show_boost_services_page(update, context, page, query)
+    elif data == "search_boost_service":
+        context.user_data["awaiting"] = "search_boost_service"
+        await q.answer()
+        await q.edit_message_text("Type service to search.\nExample: followers, likes, views")
     elif data.startswith("buyboost_"):
         await buy_boost_cb(update, context)
     elif data == "my_boosts":
@@ -1204,7 +1391,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["setting_key"] = key
         context.user_data["awaiting"] = "set_setting_value"
         await q.answer()
-        await q.edit_message_text("Send new value for " + key + "\nCurrent: " + str(get_setting(key)) + "\nExample: For RATE send 1.5, for PROFIT send 200")
+        await q.edit_message_text("Send new value for " + key + "\nCurrent: " + str(get_setting(key)))
     elif data == "add_admin":
         if not is_super_admin(q.from_user.username):
             await q.answer("Only Super Admin", show_alert=True)
@@ -1263,6 +1450,98 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if text.startswith("/"):
         return
     awaiting = context.user_data.get("awaiting")
+    if awaiting == "search_logs":
+        context.user_data["awaiting"] = None
+        context.user_data["logs_query"] = text
+        fake_q = type("obj", (object,), {"data": "logs_page_0", "from_user": user, "answer": lambda *a, **k: None, "edit_message_text": update.message.reply_text, "message": update.message})()
+        # Use direct reply with filtered list
+        all_logs = context.user_data.get("all_logs", [])
+        filtered = []
+        for it in all_logs:
+            if norm(text) in norm(it[2]):
+                filtered.append(it)
+        if not filtered:
+            await update.message.reply_text("No logs found for: " + text, reply_markup=main_menu(user))
+            return
+        kb = []
+        for kind, sid, title, sell, details in filtered[:8]:
+            if kind == "sujan":
+                kb.append([InlineKeyboardButton(title + " - N" + format(sell, ","), callback_data="buysujan_" + sid)])
+            else:
+                kb.append([InlineKeyboardButton(title + " - N" + format(sell, ","), callback_data="buyprod_" + sid)])
+        kb.append([InlineKeyboardButton("Back", callback_data="home")])
+        await update.message.reply_text("Search Logs: " + text + " (" + str(len(filtered)) + " found)\n\nChoose log:", reply_markup=InlineKeyboardMarkup(kb))
+        return
+    if awaiting == "search_country":
+        context.user_data["awaiting"] = None
+        context.user_data["country_query"] = text
+        countries = context.user_data.get("sim_countries", [])
+        filtered = []
+        for code, name in countries:
+            if norm(text) in norm(name):
+                filtered.append((code, name))
+        if not filtered:
+            await update.message.reply_text("No country found for: " + text, reply_markup=main_menu(user))
+            return
+        kb = []
+        for code, name in filtered[:8]:
+            kb.append([InlineKeyboardButton(name, callback_data="num_country_" + str(code))])
+        kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
+        await update.message.reply_text("Search Country: " + text + "\n\nChoose country:", reply_markup=InlineKeyboardMarkup(kb))
+        return
+    if awaiting == "search_sim_platform":
+        context.user_data["awaiting"] = None
+        context.user_data["sim_query"] = text
+        prods = context.user_data.get("sim_prods", [])
+        filtered = []
+        for code, name, prov in prods:
+            if norm(text) in norm(name):
+                filtered.append((code, name, prov))
+        if not filtered:
+            await update.message.reply_text("No platform found for: " + text, reply_markup=main_menu(user))
+            return
+        kb = []
+        for code, name, prov in filtered[:8]:
+            sell = calc_number_price(prov)
+            kb.append([InlineKeyboardButton(name + " - N" + format(sell, ","), callback_data="num_prod_" + str(code))])
+        kb.append([InlineKeyboardButton("Back", callback_data="buy_numbers")])
+        await update.message.reply_text("Search Platform: " + text + "\n\nChoose platform:", reply_markup=InlineKeyboardMarkup(kb))
+        return
+    if awaiting == "search_boost_platform":
+        context.user_data["awaiting"] = None
+        context.user_data["boost_platform_query"] = text
+        plats = context.user_data.get("boost_platforms", [])
+        filtered = []
+        for p in plats:
+            if norm(text) in norm(p):
+                filtered.append(p)
+        if not filtered:
+            await update.message.reply_text("No platform found for: " + text, reply_markup=main_menu(user))
+            return
+        kb = []
+        for p in filtered[:8]:
+            kb.append([InlineKeyboardButton(p, callback_data="boost_platform_" + p)])
+        kb.append([InlineKeyboardButton("Back", callback_data="boost")])
+        await update.message.reply_text("Search Platform: " + text + "\n\nChoose platform:", reply_markup=InlineKeyboardMarkup(kb))
+        return
+    if awaiting == "search_boost_service":
+        context.user_data["awaiting"] = None
+        context.user_data["boost_service_query"] = text
+        services = context.user_data.get("boost_filtered_services", [])
+        filtered = []
+        for sid, name, price in services:
+            if norm(text) in norm(name):
+                filtered.append((sid, name, price))
+        if not filtered:
+            await update.message.reply_text("No service found for: " + text, reply_markup=main_menu(user))
+            return
+        kb = []
+        for sid, name, prov in filtered[:8]:
+            sell = calc_boost_price(prov)
+            kb.append([InlineKeyboardButton(name + " - N" + format(sell, ","), callback_data="buyboost_" + str(sid))])
+        kb.append([InlineKeyboardButton("Back", callback_data="boost")])
+        await update.message.reply_text("Search Service: " + text + "\n\nChoose service:", reply_markup=InlineKeyboardMarkup(kb))
+        return
     if awaiting == "add_funds_amount":
         try:
             amount = int(text)

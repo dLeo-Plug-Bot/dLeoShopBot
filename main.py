@@ -7,9 +7,21 @@ import time
 from datetime import datetime
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
+from flask import Flask
+from threading import Thread
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+app_web = Flask(__name__)
+
+@app_web.route('/')
+def home():
+    return "Bot is running"
+
+def run_web():
+    port = int(os.getenv("PORT", "10000"))
+    app_web.run(host="0.0.0.0", port=port)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 PAYSTACK_SECRET = os.getenv("PAYSTACK_SECRET_KEY", "").strip()
@@ -20,7 +32,8 @@ BOOST_API_URL = os.getenv("BOOST_API_URL", "").strip()
 BOOST_API_KEY = os.getenv("BOOST_API_KEY", "").strip()
 NUMBERS_API_URL = os.getenv("NUMBERS_API_URL", "").strip()
 NUMBERS_API_KEY = os.getenv("NUMBERS_API_KEY", "").strip()
-LOGS_SOURCE_URL = os.getenv("LOGS_SOURCE_URL", "").strip()
+LOGS_SOURCE_URL = os.getenv("SUJAN_LOGS_API_URL", os.getenv("LOGS_SOURCE_URL", "")).strip()
+SUJAN_LOGS_API_KEY = os.getenv("SUJAN_LOGS_API_KEY", "").strip()
 
 def db():
     conn = sqlite3.connect(DB, check_same_thread=False)
@@ -118,7 +131,10 @@ def external_log_available():
     if not LOGS_SOURCE_URL:
         return True
     try:
-        r = requests.get(LOGS_SOURCE_URL, timeout=10)
+        headers = {}
+        if SUJAN_LOGS_API_KEY:
+            headers = {"Authorization": f"Bearer {SUJAN_LOGS_API_KEY}"}
+        r = requests.get(LOGS_SOURCE_URL, headers=headers, timeout=10)
         return r.status_code == 200
     except:
         return True
@@ -931,6 +947,7 @@ def main():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_message))
     app.add_error_handler(error_handler)
     print("Bot starting...")
+    Thread(target=run_web, daemon=True).start()
     app.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":

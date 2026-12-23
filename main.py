@@ -40,6 +40,19 @@ def display_country(name):
     if "united states" in n or n in ("usa","us"): return "USA"
     if "united kingdom" in n or n in ("england","uk","gb"): return "UK"
     return name
+def resolve_country_strict(q, countries):
+    ql=str(q).strip().lower()
+    alias={"usa":"united states","us":"united states","america":"united states","uk":"united kingdom","england":"united kingdom","gb":"united kingdom"}
+    want=alias.get(ql, ql)
+    for c,n in countries:
+        if str(c).strip().lower()==ql: return c,n
+    for c,n in countries:
+        if str(n).strip().lower()==want or str(n).strip().lower()==ql: return c,n
+    for c,n in countries:
+        if display_country(n).lower()==ql: return c,n
+    for c,n in countries:
+        if str(n).lower().startswith(want) and len(want)>3: return c,n
+    return None, None
 def extract_code(raw):
     if raw is None: return ""
     m=re.findall(r"\d{3,8}",str(raw)); return m[0] if m else ""
@@ -381,7 +394,7 @@ async def buy_log_now(update,context,pid):
     sid,plink,backend=nxt; conn=db(); conn.execute("UPDATE users SET balance=balance-?, spent=spent+? WHERE user_id=?",(price,price,q.from_user.id)); conn.execute("UPDATE log_stock SET status='sold',buyer_id=?,sold_at=? WHERE id=?",(q.from_user.id,datetime.now().strftime("%Y-%m-%d %H:%M"),sid)); conn.commit(); conn.close(); add_tx(q.from_user.id,-price,"purchase","Bought "+title)
     try: await notify_admins(context.bot,"🛒 NEW LOG ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\nProduct: "+title+"\nPrice: N"+format(price,","))
     except: pass
-    await q.edit_message_text("Success ✅\n\n"+title+"\nN"+format(price,",")+"\n\nYour Log:\n"+backend,reply_markup=back_home())
+    await q.edit_message_text("Success ✅\n\n"+title+"\nN"+format(price,",")+"\n\nYour Log (Backend - Keep Safe):\n"+backend,reply_markup=back_home())
 async def show_buy_numbers(update,context):
     q=update.callback_query; await q.answer(); await check_expired(q.from_user.id); countries=fetch_countries()
     if not countries: await q.edit_message_text("No countries now.",reply_markup=back_home()); return
@@ -673,7 +686,7 @@ async def on_callback(update,context):
     elif data=="bulk_balance": context.user_data["awaiting"]="bulk_balance"; await q.answer(); await q.edit_message_text("Bulk Balance - send:\nID amount\nExample:\n123456 5000",reply_markup=back_home())
     elif data=="bulk_price": context.user_data["awaiting"]="bulk_price"; await q.answer(); await q.edit_message_text("Send: Numbers Rate, Numbers Profit, Boost Rate, Boost Profit\nExample: 1600 1000 1500 1000",reply_markup=back_home())
     elif data.startswith("set_"): context.user_data["awaiting"]=data; await q.answer(); await q.edit_message_text("Send new value for "+data,reply_markup=back_home())
-    elif data=="admin_add_log_fast": context.user_data["awaiting"]="admin_add_log_fast"; await q.answer(); await q.edit_message_text("Send logs like:\nCategory | Title | Price | Description\nNext line: profile_link | backend",reply_markup=back_home())
+    elif data=="admin_add_log_fast": context.user_data["awaiting"]="admin_add_log_fast"; await q.answer(); await q.edit_message_text("Add Log Bulk 🪵\n\nSend like this:\nCategory: Facebook\nTitle: Facebook with page\nPrice: 100\nPreview: www.facebook.com/user | mail: a@gmail.com . Password: 1234@56 . 2fa.live: xxxx\nPreview: www.facebook.com/user2 | mail: b@gmail.com . Password: 1234@56 . 2fa.live: yyyy\n\nFirst part before | = Preview (buyer see before pay)\nSecond part after | = Backend (buyer see ONLY after pay)",reply_markup=back_home())
     elif data=="add_admin": context.user_data["awaiting"]="add_admin"; await q.answer(); await q.edit_message_text("Send admin username without @",reply_markup=back_home())
     elif data=="remove_admin": context.user_data["awaiting"]="remove_admin"; await q.answer(); await q.edit_message_text("Send admin username to remove",reply_markup=back_home())
     elif data=="add_balance": context.user_data["awaiting"]="add_balance"; await q.answer(); await q.edit_message_text("Send: UserID Amount",reply_markup=back_home())
@@ -692,14 +705,15 @@ async def on_message(update,context):
                 parts=[x.strip() for x in line.split("|")]
                 if len(parts)!=3: failed.append(line+" -> format no correct, use Country | Platform | Price"); continue
                 c_q,p_q,price_s=parts; price=int(price_s.replace(",","").replace("N",""))
-                c_code=None; c_name=None
-                for c,n in countries:
-                    if match_country(c_q,c,n) or c_q.lower() in n.lower() or n.lower() in c_q.lower(): c_code=c; c_name=n; break
+                c_code,c_name=resolve_country_strict(c_q,countries)
                 if not c_code: failed.append(line+" -> country no find"); continue
                 if c_code not in plat_cache: plat_cache[c_code]=fetch_platforms_live(c_code)
                 p_code=None; p_name=None
                 for pc,pn,prov in plat_cache[c_code]:
-                    if norm(p_q)==norm(pn) or norm(p_q) in norm(pn) or norm(pn) in norm(p_q): p_code=pc; p_name=pn; break
+                    if norm(p_q)==norm(pn): p_code=pc; p_name=pn; break
+                if not p_code:
+                    for pc,pn,prov in plat_cache[c_code]:
+                        if norm(p_q) in norm(pn): p_code=pc; p_name=pn; break
                 if not p_code: failed.append(line+" -> platform no find for "+display_country(c_name)); continue
                 if price==0: delete_manual(c_code,p_code); saved.append(f"{display_country(c_name)} - {p_name} -> cleared to AUTO")
                 else: set_manual(c_code,c_name,p_code,p_name,price); saved.append(f"{display_country(c_name)} - {p_name} = ₦{price:,}")
@@ -828,8 +842,35 @@ async def on_message(update,context):
         return
     if awaiting=="admin_add_log_fast":
         try:
-            lines=text.strip().split("\n"); cat,title,price_s,desc=[x.strip() for x in lines[0].split("|")]; price=int(price_s.replace(",","").replace("N","")); profile,backend=[x.strip() for x in lines[1].split("|")]; conn=db(); cur=conn.cursor(); cur.execute("INSERT INTO log_products (category,title,description,price) VALUES (?,?,?,?)",(cat,title,desc,price)); pid=cur.lastrowid; conn.execute("INSERT INTO log_stock (product_id,profile_link,backend_details,status) VALUES (?,?,?,'available')",(pid,profile,backend)); conn.commit(); conn.close(); context.user_data["awaiting"]=None; await msg.reply_text(f"✅ Log added! {title} - N{price:,}\nID: {pid}",reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Home 🏠",callback_data="home")]]))
-        except: await msg.reply_text("Format error. Send:\nCategory | Title | Price | Description\nprofile | backend",reply_markup=back_home())
+            lines=[l.strip() for l in text.strip().split("\n") if l.strip()]
+            cat=""; title=""; price=0; previews=[]
+            for line in lines:
+                low=line.lower()
+                if low.startswith("category:"): cat=line.split(":",1)[1].strip()
+                elif low.startswith("title:"): title=line.split(":",1)[1].strip()
+                elif low.startswith("price:"): price=int(line.split(":",1)[1].strip().replace(",","").replace("N",""))
+                elif low.startswith("preview:"): previews.append(line.split(":",1)[1].strip())
+                elif "|" in line and cat and title: previews.append(line)
+            # OLD FORMAT fallback: Category | Title | Price | Desc + profile | backend
+            if not previews and len(lines)>=2 and "|" in lines[0]:
+                parts=[x.strip() for x in lines[0].split("|")]
+                if len(parts)>=3:
+                    cat=parts[0]; title=parts[1]; price=int(parts[2].replace(",","").replace("N",""))
+                    for extra in lines[1:]:
+                        if extra.strip(): previews.append(extra.strip())
+            if not cat or not title or not price or not previews: raise ValueError("missing")
+            conn=db(); cur=conn.cursor()
+            row=cur.execute("SELECT id FROM log_products WHERE category=? AND title=?",(cat,title)).fetchone()
+            if row: pid=row[0]; cur.execute("UPDATE log_products SET price=?, description=? WHERE id=?",(price,f"{title} - {cat}",pid))
+            else: cur.execute("INSERT INTO log_products (category,title,description,price) VALUES (?,?,?,?)",(cat,title,f"{title} - {cat}",price)); pid=cur.lastrowid
+            added=0
+            for pv in previews:
+                if "|" in pv: profile,backend=[x.strip() for x in pv.split("|",1)]
+                else: profile=pv; backend=pv
+                cur.execute("INSERT INTO log_stock (product_id,profile_link,backend_details,status) VALUES (?,?,?,'available')",(pid,profile,backend)); added+=1
+            conn.commit(); cnt=conn.execute("SELECT COUNT(*) FROM log_stock WHERE product_id=? AND status='available'",(pid,)).fetchone()[0]; conn.close(); context.user_data["awaiting"]=None
+            await msg.reply_text(f"✅ Log Added!\n\nCategory: {cat}\nTitle: {title}\nPrice: ₦{price:,}\nAdded: {added} stocks\nTotal left now: {cnt}\n\nPreview = before pay\nBackend = ONLY after pay ✅",reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("View Logs 📦",callback_data="admin_view_logs")],[InlineKeyboardButton("Add Another 🪵",callback_data="admin_add_log_fast")],[InlineKeyboardButton("Home 🏠",callback_data="home")]]))
+        except: await msg.reply_text("Format error. Send like:\nCategory: Facebook\nTitle: Facebook with page\nPrice: 100\nPreview: www.facebook.com/user | mail: a@gmail.com . Password: 1234@56 . 2fa.live: xxxx\nPreview: www.facebook.com/user2 | mail: b@gmail.com . Password: 1234@56 . 2fa.live: yyyy",reply_markup=back_home())
         return
     context.user_data["awaiting"]=None; await msg.reply_text("Tap button below 👇",reply_markup=main_menu(user))
 def main():

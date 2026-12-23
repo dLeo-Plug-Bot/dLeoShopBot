@@ -77,7 +77,14 @@ def db():
     conn.execute("CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, type TEXT, note TEXT, created_at TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS number_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, number_title TEXT, phone TEXT, price INTEGER, status TEXT DEFAULT 'active', expires_at INTEGER, external_id TEXT, created_at TEXT, notified_code INTEGER DEFAULT 0, notified_expired INTEGER DEFAULT 0)")
     conn.execute("CREATE TABLE IF NOT EXISTS boost_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, link TEXT, price INTEGER, qty INTEGER DEFAULT 1000, status TEXT DEFAULT 'processing', external_id TEXT, created_at TEXT, notified INTEGER DEFAULT 0)")
+    # MANUAL NUMBER PRICES - you set by hand per country + platform
+    conn.execute("CREATE TABLE IF NOT EXISTS number_prices (id INTEGER PRIMARY KEY AUTOINCREMENT, country_code TEXT, country_name TEXT, product_code TEXT, product_name TEXT, price INTEGER, UNIQUE(country_code, product_code))")
     conn.commit(); return conn
+def get_manual_number_price(country_code, product_code):
+    conn=db(); row=conn.execute("SELECT price FROM number_prices WHERE country_code=? AND product_code=?", (str(country_code), str(product_code))).fetchone(); conn.close()
+    return int(row[0]) if row else None
+def set_manual_number_price(country_code, country_name, product_code, product_name, price):
+    conn=db(); conn.execute("INSERT OR REPLACE INTO number_prices (country_code, country_name, product_code, product_name, price) VALUES (?, ?, ?, ?, ?)", (str(country_code), str(country_name), str(product_code), str(product_name), int(price))); conn.commit(); conn.close()
 def get_setting(key):
     alias={"NUMBER_RATE":"FIVESIM_RATE","NUMBER_PROFIT":"FIVESIM_PROFIT","BOOST_RATE":"GLOBERBOOST_RATE","BOOST_PROFIT":"GLOBERBOOST_PROFIT"}
     key=alias.get(key,key)
@@ -259,41 +266,17 @@ def parse_countries_data(d):
             if isinstance(x,dict): out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("title")))))
             elif isinstance(x,str): out.append((x,x))
     return out
-# LIVE FETCH FROM 5SIM - Platform + LIVE amount
-def parse_platforms_live(d):
+def parse_platforms_names(d):
     out=[]
-    # 5sim returns: { "whatsapp": {"Name": "WhatsApp", "Price": 0.14, "Count": 123}, ... }
-    # Price fit be number or dict {operator: price} - we take the "any" live price
     if isinstance(d,dict):
         for k,v in d.items():
             if isinstance(v,dict):
                 name=str(v.get("name", v.get("Name", v.get("title", k))))
-                raw=v.get("price", v.get("Price", v.get("cost", v.get("Cost", 0))))
-                price=None
-                if isinstance(raw, dict):
-                    # If dict, take "any" if dey, else cheapest live
-                    if "any" in raw:
-                        try: price=float(raw["any"])
-                        except: pass
-                    if price is None and len(raw)>0:
-                        try: price=float(min([float(x) for x in raw.values()]))
-                        except: pass
-                elif isinstance(raw,(int,float)):
-                    price=float(raw)
-                elif isinstance(raw,str):
-                    try: price=float(raw)
-                    except: price=None
-                if price is None: price=0.5
-                out.append((str(k), name, float(price)))
-            elif isinstance(v,(int,float)):
-                out.append((str(k), str(k), float(v)))
+                out.append((str(k), name))
+            elif isinstance(v,str): out.append((str(k),v))
     elif isinstance(d,list):
         for x in d:
-            if isinstance(x,dict):
-                raw=x.get("price", x.get("Price", 0.5))
-                try: price=float(raw) if not isinstance(raw,dict) else float(list(raw.values())[0])
-                except: price=0.5
-                out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("Name", x.get("title")))), price))
+            if isinstance(x,dict): out.append((str(x.get("code", x.get("id"))), str(x.get("name", x.get("Name", x.get("title"))))))
     return out
 def fetch_countries():
     urls=[sim_base()+"/guest/countries", sim_base()+"/user/countries", "https://5sim.net/v1/guest/countries"]
@@ -307,23 +290,16 @@ def fetch_countries():
             if uniq: return uniq
         except Exception as e: logger.error("countries "+url+" "+str(e))
     return []
-def fetch_platforms_live(country_code):
-    # FETCH LIVE AMOUNT FROM 5SIM FOR THIS COUNTRY - every time user open platform list
-    urls=[
-        sim_base()+"/guest/products/"+str(country_code)+"/any",
-        sim_base()+"/guest/products/"+str(country_code),
-        sim_base()+"/user/products/"+str(country_code)+"/any",
-        "https://5sim.net/v1/guest/products/"+str(country_code)+"/any",
-    ]
+def fetch_platforms_names(country_code):
+    # Only names, NO price - price na manual, you set am
+    urls=[sim_base()+"/guest/products/"+str(country_code)+"/any", sim_base()+"/guest/products/"+str(country_code), sim_base()+"/user/products/"+str(country_code)+"/any"]
     for url in urls:
         try:
             r=requests.get(url, headers=sim_headers(), timeout=12)
             if r.status_code!=200: continue
-            out=parse_platforms_live(r.json())
-            if out:
-                print(f"LIVE PLATFORMS {country_code} from {url} -> {out[:5]}")
-                return out
-        except Exception as e: logger.error("platforms live "+url+" "+str(e))
+            out=parse_platforms_names(r.json())
+            if out: return out
+        except Exception as e: logger.error("platforms "+url+" "+str(e))
     return []
 def parse_expires_to_mins(exp_raw):
     try:
@@ -603,6 +579,7 @@ async def buy_log_now(update, context, pid):
     try: await notify_all_admins(context.bot, "🛒 NEW LOG ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nProduct: "+title+"\nPrice: N"+format(price,",")+"\nCategory: "+cat)
     except: pass
     await q.edit_message_text("Success ✅ - LIVE STOCK 🟢\n\n"+title+"\nN"+format(price,",")+"\n\nYour Log:\n"+backend, reply_markup=back_home())
+# BUYER NUMBERS - MANUAL PRICE ONLY
 async def show_buy_numbers(update, context):
     q=update.callback_query; await q.answer(); await check_expired(q.from_user.id)
     countries=fetch_countries()
@@ -633,9 +610,7 @@ async def show_countries_page(update, context, page, query):
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def show_sim_platforms(update, context, country_code):
-    q=update.callback_query
-    # FETCH LIVE AMOUNT HERE - every time user select country
-    prods=fetch_platforms_live(country_code)
+    q=update.callback_query; prods=fetch_platforms_names(country_code)
     if not prods:
         await q.edit_message_text("No platforms for this country.\n\nThis country don finish for now.\n\nTry USA or UK.", reply_markup=back_home()); return
     prods=order_top(prods, TOP_SIM_PLATFORMS, lambda x: x[1]); context.user_data["sim_prods"]=prods; context.user_data["sim_country"]=country_code
@@ -643,45 +618,47 @@ async def show_sim_platforms(update, context, country_code):
 async def show_platforms_page(update, context, page, query):
     q=update.callback_query; prods=context.user_data.get("sim_prods",[]); country=context.user_data.get("sim_country","0")
     countries=dict(context.user_data.get("sim_countries",[])); cname=countries.get(country,country)
-    filtered=[(c,n,p) for c,n,p in prods if norm(query) in norm(n)] if query else prods
+    filtered=[(c,n) for c,n in prods if norm(query) in norm(n)] if query else prods
     per=8; start=page*per; chunk=filtered[start:start+per]
     kb=[]
-    # SHOW LIVE AMOUNT FOR EACH PLATFORM - calculated from LIVE 5sim price
-    for code,name,prov_price in chunk:
-        sell=calc_number_price(prov_price)
-        kb.append([InlineKeyboardButton(f"{display_platform(name)} - ₦{sell:,}", callback_data="num_prod_"+str(code))])
+    # MANUAL PRICE - show your set price, no auto calc
+    for code,name in chunk:
+        manual=get_manual_number_price(country, code)
+        if manual is not None:
+            kb.append([InlineKeyboardButton(f"{display_platform(name)} - ₦{manual:,}", callback_data="num_prod_"+str(code))])
+        else:
+            kb.append([InlineKeyboardButton(f"{display_platform(name)} - Not set", callback_data="num_prod_"+str(code))])
     nav=[]
     if page>0: nav.append(InlineKeyboardButton("Prev", callback_data="sim_prod_page_"+str(page-1)))
     if start+per<len(filtered): nav.append(InlineKeyboardButton("Next", callback_data="sim_prod_page_"+str(page+1)))
     if nav: kb.append(nav)
     kb.append([InlineKeyboardButton("Search 🔍", callback_data="search_sim_platform")]); kb.append([InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")])
-    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: "+display_country(cname)+"\n\nChoose Platform - LIVE Price:"
+    text="BUY NUMBERS 📞 - LIVE 🟢\n\nCountry: "+display_country(cname)+"\n\nChoose Platform:"
     if query: text="BUY NUMBERS - LIVE\n\n"+display_country(cname)+"\nSearch: "+query
     try: await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
     except: await q.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def buy_sim_number(update, context):
     q=update.callback_query; await q.answer(); prod=q.data.replace("num_prod_",""); country=context.user_data.get("sim_country","0")
-    prods=context.user_data.get("sim_prods",[]); name=prod; prov=0.5
-    for c,n,p in prods:
-        if c==prod: name=n; prov=p; break
-    # RE-FETCH LIVE AMOUNT AT BUY SECOND - make amount correct, no old price
-    fresh=fetch_platforms_live(country)
-    for c,n,p in fresh:
-        if c==prod: prov=p; name=n; break
-    sell=calc_number_price(prov); bal,_=get_balance(q.from_user.id)
+    prods=context.user_data.get("sim_prods",[]); name=prod
+    for c,n in prods:
+        if c==prod: name=n; break
+    # MANUAL PRICE ONLY - no auto, no 5sim price
+    sell=get_manual_number_price(country, prod)
+    if sell is None:
+        await q.edit_message_text("Price never set for "+name+" in this country yet.\n\nAdmin go set am soon. Try another platform.", reply_markup=back_home()); return
+    bal,_=get_balance(q.from_user.id)
     if bal<sell:
         kb=[[InlineKeyboardButton("Add Funds - Paystack 💰", callback_data="add_funds")],[InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")]]
         await q.edit_message_text("Need N"+format(sell,",")+" for "+name+".\nBalance: N"+format(bal,","), reply_markup=InlineKeyboardMarkup(kb)); return
     success,phone,ext_id,exp,err=buy_number(country, prod)
     if not success:
         await q.edit_message_text("Failed: "+err+"\n\nNo money deducted.", reply_markup=back_home()); return
-    # Charge EXACTLY the LIVE amount wey buyer see - no different price
     countries_dict=dict(context.user_data.get("sim_countries",[])); cname_show=display_country(countries_dict.get(country, country))
     conn=db(); conn.execute("UPDATE users SET balance = balance - ?, spent = spent + ? WHERE user_id=?", (sell,sell,q.from_user.id))
     expires=now_ts()+(exp*60)
     conn.execute("INSERT INTO number_orders (user_id, number_title, phone, price, status, expires_at, external_id, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)", (q.from_user.id, name+" ("+cname_show+")", phone, sell, expires, ext_id, datetime.now().strftime("%Y-%m-%d %H:%M"))); conn.commit(); conn.close()
     add_tx(q.from_user.id, -sell, "purchase", "Bought "+name)
-    try: await notify_all_admins(context.bot, "📞 NEW NUMBER ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nService: "+name+"\nNumber: "+phone+"\nProvider Price: $"+str(prov)+"\nSell Price: N"+format(sell,",")+"\nCountry: "+str(country)+"\nOrder ID: "+str(ext_id))
+    try: await notify_all_admins(context.bot, "📞 NEW NUMBER ORDER\n\nBuyer ID: "+str(q.from_user.id)+"\n@"+str(q.from_user.username or "N/A")+"\n\nService: "+name+"\nNumber: "+phone+"\nSell Price (Manual): N"+format(sell,",")+"\nCountry: "+str(country)+"\nOrder ID: "+str(ext_id))
     except: pass
     conn2=db(); last=conn2.execute("SELECT id FROM number_orders WHERE user_id=? ORDER BY id DESC LIMIT 1", (q.from_user.id,)).fetchone(); conn2.close()
     last_id=last[0] if last else ""
@@ -732,6 +709,63 @@ async def cancel_number_cb(update, context):
     add_tx(q.from_user.id, price, "refund", "Refund - Number cancelled")
     bal,_=get_balance(q.from_user.id)
     await q.edit_message_text("Cancelled ✅\n\n"+title+"\n"+phone+"\nN"+format(price,",")+" refunded.\nBalance: N"+format(bal,","), reply_markup=back_home())
+# ADMIN - SET NUMBER PRICE MANUALLY
+async def admin_set_number_price_start(update, context):
+    q=update.callback_query; await q.answer()
+    countries=fetch_countries()
+    if not countries:
+        await q.edit_message_text("No countries now.", reply_markup=back_home()); return
+    def top_key(x):
+        n=norm(x[1])
+        if "united states" in n or n=="usa" or n=="us": return 0
+        if "united kingdom" in n or n=="uk" or "england" in n or n=="gb": return 1
+        return 99
+    countries=sorted(countries, key=top_key); context.user_data["admin_num_countries"]=countries
+    kb=[]
+    for code,name in countries[:12]:
+        kb.append([InlineKeyboardButton(display_country(name), callback_data="admin_num_country_"+str(code))])
+    kb.append([InlineKeyboardButton("Search Country 🔍", callback_data="admin_num_search_country")]); kb.append([InlineKeyboardButton("View All Set Prices 📋", callback_data="admin_num_view_prices")]); kb.append([InlineKeyboardButton("Back ⬅️", callback_data="admin")])
+    await q.edit_message_text("Set Number Price Manual 💲\n\nStep 1: Select Country\n\nYou go set price per country + platform by hand.", reply_markup=InlineKeyboardMarkup(kb))
+async def admin_set_number_price_country(update, context, country_code):
+    q=update.callback_query
+    countries=context.user_data.get("admin_num_countries",[]) or fetch_countries()
+    cname=country_code
+    for c,n in countries:
+        if str(c)==str(country_code): cname=n; break
+    context.user_data["admin_num_country"]=country_code; context.user_data["admin_num_country_name"]=cname
+    context.user_data["admin_num_countries"]=countries
+    prods=fetch_platforms_names(country_code)
+    if not prods:
+        await q.edit_message_text("No platforms for this country.", reply_markup=back_home()); return
+    prods=order_top(prods, TOP_SIM_PLATFORMS, lambda x: x[1]); context.user_data["admin_num_prods"]=prods
+    kb=[]
+    for code,name in prods[:12]:
+        manual=get_manual_number_price(country_code, code)
+        label=f"{display_platform(name)} - ₦{manual:,}" if manual is not None else f"{display_platform(name)} - Not set"
+        kb.append([InlineKeyboardButton(label, callback_data="admin_num_prod_"+str(code))])
+    kb.append([InlineKeyboardButton("Search Platform 🔍", callback_data="admin_num_search_platform")]); kb.append([InlineKeyboardButton("Back ⬅️", callback_data="admin_num_price")])
+    await q.edit_message_text(f"Set Number Price Manual 💲\n\nStep 2: Select Platform\nCountry: {display_country(cname)}\n\nTap platform to set/change its price.", reply_markup=InlineKeyboardMarkup(kb))
+async def admin_set_number_price_platform(update, context, prod_code):
+    q=update.callback_query; await q.answer()
+    prods=context.user_data.get("admin_num_prods",[]); pname=prod_code
+    for c,n in prods:
+        if str(c)==str(prod_code): pname=n; break
+    country=context.user_data.get("admin_num_country",""); cname=context.user_data.get("admin_num_country_name",country)
+    context.user_data["admin_num_prod"]=prod_code; context.user_data["admin_num_prod_name"]=pname
+    context.user_data["awaiting"]="admin_num_price_amount"
+    manual=get_manual_number_price(country, prod_code)
+    cur_txt=f"Current price: ₦{manual:,}" if manual is not None else "Current price: Not set yet"
+    await q.edit_message_text(f"Set Number Price Manual 💲\n\nCountry: {display_country(cname)}\nPlatform: {display_platform(pname)}\n{cur_txt}\n\nType amount you want to sell am.\nExample: 3500", reply_markup=back_home())
+async def admin_view_number_prices(update, context):
+    q=update.callback_query; await q.answer()
+    conn=db(); rows=conn.execute("SELECT country_name, product_name, price FROM number_prices ORDER BY country_name, product_name").fetchall(); conn.close()
+    if not rows:
+        await q.edit_message_text("No manual number prices set yet.\n\nGo set one: Admin > Set Number Price Manual", reply_markup=back_home()); return
+    text="Manual Number Prices 📋\n\n"
+    for cn,pn,pr in rows:
+        text+=f"{display_country(cn)} - {pn} - ₦{pr:,}\n"
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("Set / Change Price 💲", callback_data="admin_num_price")],[InlineKeyboardButton("Back ⬅️", callback_data="admin")]])
+    await q.edit_message_text(text[:4000], reply_markup=kb)
 def get_boost_platforms(services):
     plats=[]
     for sid,name,rate,min_q,max_q in services:
@@ -854,15 +888,15 @@ async def show_admin(update, context):
     q=update.callback_query
     if not is_admin(q.from_user.username): await q.answer("Not authorized", show_alert=True); return
     await q.answer()
-    kb=[[InlineKeyboardButton("Add Log (Fast - Batch) 🪵", callback_data="admin_add_log_fast")],[InlineKeyboardButton("View Logs Stock 📦", callback_data="admin_view_logs")],[InlineKeyboardButton("Edit Log Backend ✏️", callback_data="edit_log_backend")],[InlineKeyboardButton("All Orders Overview 📊", callback_data="admin_overview")],[InlineKeyboardButton("View All Users 👥", callback_data="view_all_users")],[InlineKeyboardButton("Bulk Balance (Fast) 💰", callback_data="bulk_balance")],[InlineKeyboardButton("Set Price - Change Anytime 💲", callback_data="admin_pricing")],[InlineKeyboardButton("LIVE Status 🟢", callback_data="live_status")],[InlineKeyboardButton("Manage Users 👥", callback_data="manage_users")]]
+    kb=[[InlineKeyboardButton("Set Number Price Manual 💲 - NUMBERS ONLY", callback_data="admin_num_price")],[InlineKeyboardButton("Add Log (Fast - Batch) 🪵", callback_data="admin_add_log_fast")],[InlineKeyboardButton("View Logs Stock 📦", callback_data="admin_view_logs")],[InlineKeyboardButton("Edit Log Backend ✏️", callback_data="edit_log_backend")],[InlineKeyboardButton("All Orders Overview 📊", callback_data="admin_overview")],[InlineKeyboardButton("View All Users 👥", callback_data="view_all_users")],[InlineKeyboardButton("Bulk Balance (Fast) 💰", callback_data="bulk_balance")],[InlineKeyboardButton("Set Price - Boost (Auto) 💲", callback_data="admin_pricing")],[InlineKeyboardButton("LIVE Status 🟢", callback_data="live_status")],[InlineKeyboardButton("Manage Users 👥", callback_data="manage_users")]]
     if is_super_admin(q.from_user.username): kb.append([InlineKeyboardButton("Manage Admins ⚙️", callback_data="manage_admins")])
     kb.append([InlineKeyboardButton("Back ⬅️", callback_data="home")])
-    text="Admin Panel ⚙️\n\nCurrent Price:\nNumbers: x "+str(get_setting("FIVESIM_RATE"))+" + N"+format(int(get_setting("FIVESIM_PROFIT")),",")+"\nBoost: x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")
+    text="Admin Panel ⚙️\n\nNumbers: MANUAL - you set per Country + Platform\nBoost: AUTO - x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")
     await q.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
 async def show_pricing(update, context):
     q=update.callback_query; await q.answer()
-    kb=[[InlineKeyboardButton("Change All Prices (Bulk - 1 Message) 💲", callback_data="bulk_price")],[InlineKeyboardButton("Numbers Rate: "+str(get_setting("FIVESIM_RATE")), callback_data="set_fivesim_rate")],[InlineKeyboardButton("Numbers Profit: N"+format(int(get_setting("FIVESIM_PROFIT")),","), callback_data="set_fivesim_profit")],[InlineKeyboardButton("Boost Rate: "+str(get_setting("GLOBERBOOST_RATE")), callback_data="set_globerboost_rate")],[InlineKeyboardButton("Boost Profit: N"+format(int(get_setting("GLOBERBOOST_PROFIT")),","), callback_data="set_globerboost_profit")],[InlineKeyboardButton("Back ⬅️", callback_data="admin")]]
-    await q.edit_message_text("Set Price 💲 - Change Anytime ✅\n\nCurrent:\nNumbers: x "+str(get_setting("FIVESIM_RATE"))+" + N"+format(int(get_setting("FIVESIM_PROFIT")),",")+"\nBoost: x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")+"\n\nFormula:\nNumbers: Provider x RATE + PROFIT = Sell\nBoost: Provider per 1k x RATE + PROFIT = Sell per 1k", reply_markup=InlineKeyboardMarkup(kb))
+    kb=[[InlineKeyboardButton("Boost Rate: "+str(get_setting("GLOBERBOOST_RATE")), callback_data="set_globerboost_rate")],[InlineKeyboardButton("Boost Profit: N"+format(int(get_setting("GLOBERBOOST_PROFIT")),","), callback_data="set_globerboost_profit")],[InlineKeyboardButton("Set Number Price Manual 💲", callback_data="admin_num_price")],[InlineKeyboardButton("Back ⬅️", callback_data="admin")]]
+    await q.edit_message_text("Set Price 💲\n\nBoost (AUTO):\nBoost: x "+str(get_setting("GLOBERBOOST_RATE"))+" + N"+format(int(get_setting("GLOBERBOOST_PROFIT")),",")+"\n\nNumbers: MANUAL - use Set Number Price Manual", reply_markup=InlineKeyboardMarkup(kb))
 async def manage_admins(update, context):
     q=update.callback_query
     if not is_super_admin(q.from_user.username): await q.answer("Only Super Admin", show_alert=True); return
@@ -945,6 +979,14 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("num_prod_"): await buy_sim_number(update, context)
     elif data=="my_numbers": await show_my_numbers(update, context)
     elif data=="cancel_number" or data.startswith("cancel_one_"): await cancel_number_cb(update, context)
+    elif data=="admin_num_price": await admin_set_number_price_start(update, context)
+    elif data.startswith("admin_num_country_"): await admin_set_number_price_country(update, context, data.replace("admin_num_country_",""))
+    elif data.startswith("admin_num_prod_"): await admin_set_number_price_platform(update, context, data.replace("admin_num_prod_",""))
+    elif data=="admin_num_view_prices": await admin_view_number_prices(update, context)
+    elif data=="admin_num_search_country":
+        context.user_data["awaiting"]="admin_num_search_country"; await q.answer(); await q.edit_message_text("Type country to set price.\nExample: USA", reply_markup=back_home())
+    elif data=="admin_num_search_platform":
+        context.user_data["awaiting"]="admin_num_search_platform"; await q.answer(); await q.edit_message_text("Type platform to set price.\nExample: WhatsApp", reply_markup=back_home())
     elif data=="boost": await show_boost(update, context)
     elif data.startswith("boost_plat_page_"):
         page=int(data.replace("boost_plat_page_","")); await show_boost_platforms_page(update, context, page, "")
@@ -1000,6 +1042,33 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     awaiting=context.user_data.get("awaiting")
     if not awaiting:
         await msg.reply_text("Tap button below to continue 👇", reply_markup=main_menu(user)); return
+    if awaiting=="admin_num_price_amount":
+        try:
+            amt=int(text.replace(",","").replace("N","").replace("₦",""))
+            if amt<=0: await msg.reply_text("Send amount > 0. Example: 3500", reply_markup=back_home()); return
+            country=context.user_data.get("admin_num_country",""); cname=context.user_data.get("admin_num_country_name",country)
+            prod=context.user_data.get("admin_num_prod",""); pname=context.user_data.get("admin_num_prod_name",prod)
+            set_manual_number_price(country, cname, prod, pname, amt)
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("Set Another Price 💲", callback_data="admin_num_price")],[InlineKeyboardButton("View All Set Prices 📋", callback_data="admin_num_view_prices")],[InlineKeyboardButton("Admin Panel ⚙️", callback_data="admin")],[InlineKeyboardButton("Home 🏠", callback_data="home")]])
+            await msg.reply_text(f"✅ Saved!\n\n{display_country(cname)} - {display_platform(pname)} = ₦{amt:,}\n\nBuyer go see this price now.", reply_markup=kb)
+        except: await msg.reply_text("Send number only. Example: 3500", reply_markup=back_home())
+        context.user_data["awaiting"]=None; return
+    if awaiting=="admin_num_search_country":
+        context.user_data["awaiting"]=None
+        countries=context.user_data.get("admin_num_countries",[]) or fetch_countries()
+        filtered=[(c,n) for c,n in countries if text.lower() in n.lower() or text.lower() in c.lower() or match_country(text,c,n)]
+        if not filtered: await msg.reply_text("No country match '"+text+"'. Try: USA", reply_markup=back_home()); return
+        kb=[[InlineKeyboardButton(display_country(n), callback_data="admin_num_country_"+str(c))] for c,n in filtered[:12]]
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="admin_num_price")])
+        await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
+    if awaiting=="admin_num_search_platform":
+        context.user_data["awaiting"]=None
+        prods=context.user_data.get("admin_num_prods",[])
+        filtered=[(c,n) for c,n in prods if text.lower() in n.lower()]
+        if not filtered: await msg.reply_text("No platform match '"+text+"'. Try: WhatsApp", reply_markup=back_home()); return
+        kb=[[InlineKeyboardButton(f"{n}", callback_data="admin_num_prod_"+str(c))] for c,n in filtered[:12]]
+        kb.append([InlineKeyboardButton("Back ⬅️", callback_data="admin_num_price")])
+        await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_boost_service":
         context.user_data["awaiting"]=None
         services=context.user_data.get("boost_filtered_services",[]) or context.user_data.get("boost_services",[])
@@ -1030,11 +1099,14 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if awaiting=="search_sim_platform":
         context.user_data["awaiting"]=None
         prods=context.user_data.get("sim_prods",[])
-        filtered=[(c,n,p) for c,n,p in prods if text.lower() in n.lower()]
+        country=context.user_data.get("sim_country","")
+        filtered=[(c,n) for c,n in prods if text.lower() in n.lower()]
         if not filtered: await msg.reply_text("No platform match '"+text+"'. Try: WhatsApp, Telegram", reply_markup=back_home()); return
         kb=[]
-        for c,n,p in filtered[:8]:
-            sell=calc_number_price(p); kb.append([InlineKeyboardButton(f"{n} - ₦{sell:,}", callback_data="num_prod_"+str(c))])
+        for c,n in filtered[:8]:
+            manual=get_manual_number_price(country, c)
+            label=f"{n} - ₦{manual:,}" if manual is not None else f"{n} - Not set"
+            kb.append([InlineKeyboardButton(label, callback_data="num_prod_"+str(c))])
         kb.append([InlineKeyboardButton("Back ⬅️", callback_data="buy_numbers")]); kb.append([InlineKeyboardButton("Home 🏠", callback_data="home")])
         await msg.reply_text(f"Results for '{text}':", reply_markup=InlineKeyboardMarkup(kb)); return
     if awaiting=="search_logs":

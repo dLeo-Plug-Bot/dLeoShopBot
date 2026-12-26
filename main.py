@@ -83,7 +83,9 @@ class _Cur:
     def execute(self,sql,params=()): self.r=self.conn.execute(sql,params); return self
     def fetchone(self): return self.r.fetchone()
     def fetchall(self): return self.r.fetchall()
-def db():conn=_Conn()
+def db():
+    
+    conn=_Conn()
     conn.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER DEFAULT 0, spent INTEGER DEFAULT 0, ref_by INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, added_by TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS log_products (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, title TEXT, description TEXT, price INTEGER)")

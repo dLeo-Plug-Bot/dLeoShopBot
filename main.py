@@ -17,7 +17,7 @@ SIM_KEY=env("FIVESIM_API_KEY"); GLOBE_URL=env("GLOBERBOOST_API_URL"); GLOBE_KEY=
 MIN_FUND=100; CACHE={}; CACHE_LOCK=threading.Lock(); SIM_H={"Authorization":f"Bearer {SIM_KEY}","Accept":"application/json"}
 
 def q(sql,a=(),one=False):
-    with psycopg.connect(DB_URL,autocommit=True) as c:
+    with psycopg.connect(DB_URL,autocommit=True,connect_timeout=10) as c:
         with c.cursor() as cur:
             cur.execute(sql,a)
             if cur.description:
@@ -54,16 +54,20 @@ def debit(uid,amt,note):
     q("UPDATE users SET balance=balance-%s,spent=spent+%s WHERE user_id=%s",(amt,amt,uid)); tx(uid,-amt,"purchase",note); return True
 def credit(uid,amt,note):
     bal(uid); q("UPDATE users SET balance=balance+%s WHERE user_id=%s",(amt,uid)); tx(uid,amt,"credit",note)
+SETTING_CACHE={}
 def setting(k):
+    if k in SETTING_CACHE and time.time()-SETTING_CACHE[k][0]<60: return SETTING_CACHE[k][1]
     r=q("SELECT value FROM settings WHERE key=%s",(k,),1)
     if r:
-        try: return float(r[0])
+        try:
+            v=float(r[0]); SETTING_CACHE[k]=(time.time(),v); return v
         except: pass
     v=env(k)
     if v:
-        try: return float(v)
+        try:
+            v=float(v); SETTING_CACHE[k]=(time.time(),v); return v
         except: pass
-    return {"FIVESIM_RATE":1600,"FIVESIM_PROFIT":1000,"GLOBERBOOST_RATE":1500,"GLOBERBOOST_PROFIT":1000}.get(k,0)
+    v={"FIVESIM_RATE":1600,"FIVESIM_PROFIT":1000,"GLOBERBOOST_RATE":1500,"GLOBERBOOST_PROFIT":1000}.get(k,0); SETTING_CACHE[k]=(time.time(),v); return v
 def is_super(u): return bool(u and u.username and u.username.lower()==SUPER)
 def is_admin(u): return is_super(u) or bool(u and u.username and q("SELECT 1 FROM admins WHERE lower(username)=%s",(u.username.lower(),),1))
 async def notify(ctx,text):
@@ -120,10 +124,24 @@ def cached(key,fn,ttl=120):
         with CACHE_LOCK: CACHE[key]=(time.time(),v)
     elif key in CACHE: return CACHE[key][1]
     return v
+COUNTRY_PRIORITY=["usa","united states","england","united kingdom","uk","canada","australia","germany","france","netherlands","spain","italy","sweden","switzerland","brazil","india","indonesia","philippines","vietnam","malaysia","south africa","nigeria","ghana","kenya","turkey","poland","portugal","ireland","new zealand","japan","south korea","mexico","argentina","colombia","egypt","morocco","pakistan","bangladesh"]
+PRODUCT_PRIORITY=["whatsapp","facebook","tiktok","telegram","instagram","signal","twitter","x","google","gmail","youtube","snapchat","discord","apple","microsoft","amazon","netflix","paypal","coinbase","binance","uber","airbnb","linkedin","spotify","twitch","reddit","pinterest","wechat","viber","line","kakaotalk","yahoo","outlook","steam","tinder","badoo","bet365","1xbet"]
+def country_rank(x):
+    code,name=x[0].lower(),x[1].lower()
+    for i,p in enumerate(COUNTRY_PRIORITY):
+        if code==p or name==p or p in name: return i
+    return 999
+def product_rank(x):
+    code,name=x[0].lower(),x[1].lower()
+    for i,p in enumerate(PRODUCT_PRIORITY):
+        if code==p or name==p: return i
+    return 999
 def sim_countries():
-    return cached("countries",lambda: sorted([(k,v.get("text_en",k.title())) for k,v in requests.get(f"{SIM_URL}/guest/countries",timeout=20).json().items()],key=lambda x:x[1]),3600)
+    data=cached("countries",lambda: [(k,v.get("text_en",k.title())) for k,v in requests.get(f"{SIM_URL}/guest/countries",timeout=20).json().items()],3600)
+    return sorted(data,key=lambda x:(country_rank(x),x[1]))
 def sim_products(country):
-    return cached("prod_"+country,lambda: sorted([(k,k.title()) for k in requests.get(f"{SIM_URL}/guest/products/{country}/any",timeout=20).json().keys()]),600)
+    data=cached("prod_"+country,lambda: [(k,k.title()) for k in requests.get(f"{SIM_URL}/guest/products/{country}/any",timeout=20).json().keys()],600)
+    return sorted(data,key=lambda x:(product_rank(x),x[1]))
 def sim_price(country,product):
     manual=q("SELECT price FROM number_prices WHERE country_code=%s AND product_code=%s",(country,product),1)
     r=requests.get(f"{SIM_URL}/guest/prices",params={"country":country,"product":product},timeout=20)
@@ -151,7 +169,7 @@ def boost_services():
         return out
     return cached("boost_services",f,300)
 def boost_price(rate,qty): return max(50,math.ceil(float(rate)/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty))
-PLATFORMS=["Facebook","Instagram","TikTok","Twitter","YouTube","Telegram","WhatsApp","Spotify","Snapchat","Discord"]
+PLATFORMS=["TikTok","Instagram","Facebook","Twitter","YouTube","Telegram","WhatsApp","Spotify","Snapchat","Discord"]
 def platform_of(s):
     t=(s["name"]+" "+s["cat"]).lower()
     for p in PLATFORMS:
@@ -242,7 +260,7 @@ async def show_products(qq,ctx,page=0,search=""):
 async def show_boost_platforms(qq,ctx,page=0,search=""):
     svcs=await aboost_services()
     if not svcs: await qq.edit_message_text("🚀 Boost is temporarily unavailable. Please try again in a minute.",reply_markup=back()); return
-    plats=sorted(set(platform_of(s) for s in svcs)); ctx.user_data["platforms"]=plats
+    found=set(platform_of(s) for s in svcs); plats=[p for p in PLATFORMS if p in found]+(["Other"] if "Other" in found else []); ctx.user_data["platforms"]=plats
     items=[(i,p) for i,p in enumerate(plats) if search.lower() in p.lower()]
     kb,page,pages=page_kb(items,page,"bplat:",8,[[B("Search 🔍",callback_data="search_bplat")]])
     await qq.edit_message_text(f"🚀 Boost Account\nSelect Platform (Page {page+1}/{pages})",reply_markup=M(kb))

@@ -42,7 +42,9 @@ def init():
     "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS remains BIGINT",
     "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS refunded BOOLEAN DEFAULT FALSE",
     "CREATE TABLE IF NOT EXISTS support_active(user_id BIGINT PRIMARY KEY,order_ref TEXT)",
+    "ALTER TABLE support_active ADD COLUMN IF NOT EXISTS order_ref TEXT",
     "CREATE TABLE IF NOT EXISTS support_map(admin_msg_id BIGINT PRIMARY KEY,user_id BIGINT)",
+    "ALTER TABLE support_map ADD COLUMN IF NOT EXISTS user_id BIGINT",
     "CREATE TABLE IF NOT EXISTS number_prices(country_code TEXT,product_code TEXT,country_name TEXT,product_name TEXT,price BIGINT,PRIMARY KEY(country_code,product_code))"]:
         q(s)
 def now(): return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
@@ -190,7 +192,7 @@ async def poll_boost(ctx,oid):
         if not r or r[1] or r[0]=="completed": return
         await check_boost(ctx,oid)
 def home_kb(user):
-    kb=[[B("BUY LOGS 🪵 - LIVE",callback_data="cat_logs")],[B("BUY NUMBERS 📞 - LIVE",callback_data="buy_numbers")],[B("BOOST 🚀 - LIVE",callback_data="boost")],[B("Wallet 💰",callback_data="wallet"),B("Profile 👤",callback_data="profile")],[B("Referral 🎁",callback_data="referral"),B("Support 🎧",callback_data="support")],[B("Help 🛠️",callback_data="help")]]
+    kb=[[B("BUY LOGS 🪵 - LIVE",callback_data="cat_logs")],[B("BUY NUMBERS 📞 - LIVE",callback_data="buy_numbers")],[B("BOOST 🚀 - LIVE",callback_data="boost")],[B("Wallet 💰",callback_data="wallet"),B("Profile 👤",callback_data="profile")],[B("Referral 🎁",callback_data="referral"),B("Support 🎧",callback_data="support")]]
     if is_admin(user): kb.append([B("Admin Panel ⚙️",callback_data="admin")])
     kb.append([B("Home 🏠",callback_data="home")]); return M(kb)
 def back(cb="home"): return M([[B("Back ⬅️",callback_data=cb)],[B("Home 🏠",callback_data="home")]])
@@ -247,23 +249,25 @@ async def on_callback(update,ctx):
             await qq.answer(); b,sp=bal(u.id); await qq.edit_message_text(f"Profile 👤\n\nID: #{u.id}\n@{u.username or 'N/A'}\nBalance: ₦{b:,}\nSpent: ₦{sp:,}",reply_markup=back())
         elif d=="referral":
             await qq.answer(); me=(await ctx.bot.get_me()).username; await qq.edit_message_text(f"Referral 🎁 - Earn ₦50 per person:\n\nhttps://t.me/{me}?start=ref_{u.id}",reply_markup=back())
-        elif d=="help": await qq.answer(); await qq.edit_message_text("Help 🛠️\n\n1. Add Funds (Paystack Transfer)\n2. Buy LOGS / NUMBERS / BOOST\n3. Instant delivery - LIVE STOCK",reply_markup=back())
         elif d=="support":
             await qq.answer(); refs=[]
             for oid,title,price,st in q("SELECT id,number_title,price,status FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 3",(u.id,)): refs.append(f"Number #{oid} - {title} - ₦{price:,} - {st}")
             for oid,title,price,st in q("SELECT id,title,price,status FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 3",(u.id,)): refs.append(f"Boost #{oid} - {title} - ₦{price:,} - {st}")
             for oid,title,price in q("SELECT s.id,p.title,s.price FROM log_stock s JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s ORDER BY s.id DESC LIMIT 3",(u.id,)): refs.append(f"Log #{oid} - {title} - ₦{(price or 0):,}")
-            ctx.user_data["support_refs"]=refs; kb=[[B(r[:60],callback_data=f"supord:{i}")] for i,r in enumerate(refs)]+[[B("Enter Order ID ⌨️",callback_data="sup_enter")],[B("General Issue",callback_data="supord:general")],[B("Back ⬅️",callback_data="home")]]
-            await qq.edit_message_text("Support 🎧\n\nChoose order wey get issue:",reply_markup=M(kb))
+            ctx.user_data["support_refs"]=refs; kb=[[B(r[:60],callback_data=f"supord:{i}")] for i,r in enumerate(refs)]+[[B("General Issue 💬",callback_data="sup_general")],[B("Enter Order ID ⌨️",callback_data="sup_enter")],[B("Back ⬅️",callback_data="home")]]
+            await qq.edit_message_text("Support 🎧\n\nSelect the order with an issue, or choose General Issue:",reply_markup=M(kb))
+        elif d=="sup_general":
+            await qq.answer(); q("INSERT INTO support_active(user_id,order_ref) VALUES(%s,%s) ON CONFLICT(user_id) DO UPDATE SET order_ref=EXCLUDED.order_ref",(u.id,"General Issue")); ctx.user_data["awaiting"]="support_text"
+            await qq.edit_message_text("Support 🎧\nGeneral Issue\n\nPlease describe the issue:")
         elif d=="sup_enter":
-            await qq.answer(); ctx.user_data["awaiting"]="support_id"; await qq.edit_message_text("Send Order ID:")
+            await qq.answer(); ctx.user_data["awaiting"]="support_id"; await qq.edit_message_text("Enter your Order ID:")
         elif d.startswith("supord:"):
-            await qq.answer(); ref="General Issue" if d.endswith("general") else ctx.user_data["support_refs"][int(d.split(":")[1])]
-            q("INSERT INTO support_active VALUES(%s,%s) ON CONFLICT(user_id) DO UPDATE SET order_ref=EXCLUDED.order_ref",(u.id,ref)); ctx.user_data["awaiting"]="support_text"
-            await qq.edit_message_text(f"Support 🎧\n{ref}\n\nWetin be the problem? Write am send:")
+            await qq.answer(); ref=ctx.user_data["support_refs"][int(d.split(":")[1])]
+            q("INSERT INTO support_active(user_id,order_ref) VALUES(%s,%s) ON CONFLICT(user_id) DO UPDATE SET order_ref=EXCLUDED.order_ref",(u.id,ref)); ctx.user_data["awaiting"]="support_text"
+            await qq.edit_message_text(f"Support 🎧\n{ref}\n\nPlease describe the issue:")
         elif d=="end_support":
             await qq.answer(); q("DELETE FROM support_active WHERE user_id=%s",(u.id,)); ctx.user_data["awaiting"]=None
-            await qq.edit_message_text("✅ Support chat ended. You fit start another complaint anytime.",reply_markup=M([[B("Support 🎧",callback_data="support")],[B("Home 🏠",callback_data="home")]]))
+            await qq.edit_message_text("✅ Support chat ended. You can start a new complaint anytime.",reply_markup=M([[B("Support 🎧",callback_data="support")],[B("Home 🏠",callback_data="home")]]))
         elif d=="add_funds":
             ctx.user_data["awaiting"]="add_funds"; await qq.answer(); await qq.edit_message_text(f"How much do you want to fund?\nExample: 1000\nMinimum: ₦{MIN_FUND}",reply_markup=back("wallet"))
         elif d.startswith("check_pay:"):
@@ -385,9 +389,12 @@ async def on_callback(update,ctx):
             asyncio.create_task(poll_boost(ctx,oid)); await notify(ctx,f"🚀 NEW BOOST SALE\nBuyer: {u.id}\n{s['name']} x{qty} - ₦{price:,}")
         elif d=="admin":
             if not is_admin(u): await qq.answer("Not authorized",show_alert=True); return
-            await qq.answer(); kb=[[B("Add Log 🪵",callback_data="admin_add_log")],[B("View Logs 📦",callback_data="admin_view_logs")],[B("All Orders 📊",callback_data="admin_overview")],[B("View All Users 👥",callback_data="view_users")],[B("Manage Users 👥",callback_data="manage_users")]]
+            await qq.answer(); kb=[[B("Add Log 🪵",callback_data="admin_add_log")],[B("Manage Logs 🪵",callback_data="admin_view_logs")],[B("Stats 📊",callback_data="admin_overview")],[B("View All Users 👥",callback_data="view_users")],[B("Manage Users 👥",callback_data="manage_users")],[B("Message User ✉️",callback_data="message_user")]]
             if is_super(u): kb+=[[B("Set Number Price Manual 💲",callback_data="admin_num_price")],[B("Set Price - Auto Rates 💲",callback_data="admin_pricing")],[B("Bulk Balance 💰",callback_data="bulk_balance")],[B("Manage Admins ⚙️",callback_data="manage_admins")]]
             kb.append([B("Back ⬅️",callback_data="home")]); await qq.edit_message_text(f"Admin Panel ⚙️\n\nNumbers: 5sim x {setting('FIVESIM_RATE'):g} + ₦{setting('FIVESIM_PROFIT'):,.0f}",reply_markup=M(kb))
+        elif d=="message_user":
+            if not is_admin(u): await qq.answer("Not authorized",show_alert=True); return
+            ctx.user_data["awaiting"]="message_user"; await qq.answer(); await qq.edit_message_text("Send like this:\n123456789 | Your message here",reply_markup=back("admin"))
         elif d=="admin_add_log":
             if not is_admin(u): await qq.answer("Not authorized",show_alert=True); return
             ctx.user_data["awaiting"]="add_log"; await qq.answer(); await qq.edit_message_text("Send like this:\n\nCategory: Facebook\nTitle: Facebook with page\nPrice: 5000\nPreview: www.facebook.com/user | mail: a@gmail.com Password: 1234\nPreview: www.facebook.com/user2 | mail: b@gmail.com Password: 5678",reply_markup=back("admin"))
@@ -395,7 +402,7 @@ async def on_callback(update,ctx):
             if not is_admin(u): await qq.answer("Not authorized",show_alert=True); return
             await qq.answer(); rows=q("SELECT id,category,title,price FROM log_products ORDER BY id DESC")
             kb=[[B(f"[{c}] {t} - ₦{p:,}",callback_data=f"manage_log:{i}")] for i,c,t,p in rows]+[[B("Back ⬅️",callback_data="admin")]]
-            await qq.edit_message_text("Logs Stock 📦\n\nChoose product to manage:" if rows else "No logs yet.",reply_markup=M(kb))
+            await qq.edit_message_text("Manage Logs 🪵\n\nChoose product to manage:" if rows else "No logs yet.",reply_markup=M(kb))
         elif d.startswith("manage_log:"):
             if not is_admin(u): await qq.answer("Not authorized",show_alert=True); return
             await qq.answer(); pid=int(d.split(":")[1]); r=q("SELECT category,title,price FROM log_products WHERE id=%s",(pid,),1)
@@ -410,7 +417,7 @@ async def on_callback(update,ctx):
             if not is_admin(u): await qq.answer("Not authorized",show_alert=True); return
             await qq.answer(); tu=q("SELECT COUNT(*) FROM users",(),1)[0]; tb=q("SELECT COALESCE(SUM(balance),0) FROM users",(),1)[0]; ts=q("SELECT COALESCE(SUM(spent),0) FROM users",(),1)[0]
             lg=q("SELECT COUNT(*) FROM log_stock WHERE status='sold'",(),1)[0]; nm=q("SELECT COUNT(*) FROM number_orders",(),1)[0]; bs=q("SELECT COUNT(*) FROM boost_orders",(),1)[0]
-            await qq.edit_message_text(f"📊 OVERVIEW\n\nUsers: {tu}\nWallet Balance: ₦{tb:,}\nSpent: ₦{ts:,}\nLogs Sold: {lg}\nNumbers: {nm}\nBoosts: {bs}",reply_markup=M([[B("All Numbers 📞",callback_data="overview_numbers")],[B("All Boosts 🚀",callback_data="overview_boosts")],[B("Back ⬅️",callback_data="admin")]]))
+            await qq.edit_message_text(f"📊 Stats\n\nUsers: {tu}\nWallet Balance: ₦{tb:,}\nSpent: ₦{ts:,}\nLogs Sold: {lg}\nNumbers: {nm}\nBoosts: {bs}",reply_markup=M([[B("All Numbers 📞",callback_data="overview_numbers")],[B("All Boosts 🚀",callback_data="overview_boosts")],[B("Back ⬅️",callback_data="admin")]]))
         elif d in ("overview_numbers","overview_boosts"):
             await qq.answer()
             if d=="overview_numbers":
@@ -458,12 +465,12 @@ async def on_callback(update,ctx):
         try: await qq.message.reply_text(f"❌ Error: {e}")
         except: pass
 async def forward_support(update,ctx):
-    u=update.effective_user; t=update.message.text.strip(); row=q("SELECT order_ref FROM support_active WHERE user_id=%s",(u.id,),1); ref=row[0] if row else "General Issue"
+    u=update.effective_user; t=update.message.text.strip(); row=q("SELECT order_ref FROM support_active WHERE user_id=%s",(u.id,),1); ref=row[0] if row else "Support"
     admins=q("SELECT user_id FROM users WHERE lower(username)=%s OR lower(username) IN (SELECT lower(username) FROM admins)",(SUPER,))
     for (aid,) in admins:
         try:
-            m=await ctx.bot.send_message(aid,f"🎧 Support Message\nUser: @{u.username or '-'} ({u.id})\nOrder: {ref}\n\n{t}\n\nReply this message to answer buyer.")
-            q("INSERT INTO support_map VALUES(%s,%s) ON CONFLICT(admin_msg_id) DO UPDATE SET user_id=EXCLUDED.user_id",(m.message_id,u.id))
+            m=await ctx.bot.send_message(aid,f"🎧 Support Message\nUser: @{u.username or '-'} ({u.id})\nOrder: {ref}\n\n{t}\n\nReply to this message to answer the buyer.")
+            q("INSERT INTO support_map(admin_msg_id,user_id) VALUES(%s,%s) ON CONFLICT(admin_msg_id) DO UPDATE SET user_id=EXCLUDED.user_id",(m.message_id,u.id))
         except Exception as e: print("SUPPORT",repr(e),flush=True)
     await update.message.reply_text("⏳ Please wait for our team response",reply_markup=M([[B("End Chat ❌",callback_data="end_support")]]))
 async def on_text(update,ctx):
@@ -472,11 +479,14 @@ async def on_text(update,ctx):
         if is_admin(u) and msg.reply_to_message:
             m=q("SELECT user_id FROM support_map WHERE admin_msg_id=%s",(msg.reply_to_message.message_id,),1)
             if m:
-                q("INSERT INTO support_active VALUES(%s,'General Issue') ON CONFLICT(user_id) DO NOTHING",(m[0],))
+                q("INSERT INTO support_active(user_id,order_ref) VALUES(%s,'Support') ON CONFLICT(user_id) DO NOTHING",(m[0],))
                 await ctx.bot.send_message(m[0],f"Support 🎧\n\n{t}",reply_markup=M([[B("End Chat ❌",callback_data="end_support")]])); await msg.reply_text("✅ Sent to buyer."); return
+        if state=="message_user" and is_admin(u):
+            uid,txt=[x.strip() for x in t.split("|",1)]; ctx.user_data["awaiting"]=None
+            await ctx.bot.send_message(int(uid),txt); await msg.reply_text("✅ Message sent.",reply_markup=back("admin")); return
         if state=="support_id":
-            if not t.isdigit(): await msg.reply_text("Order ID must be number."); return
-            q("INSERT INTO support_active VALUES(%s,%s) ON CONFLICT(user_id) DO UPDATE SET order_ref=EXCLUDED.order_ref",(u.id,f"Order #{t}")); ctx.user_data["awaiting"]="support_text"; await msg.reply_text("Wetin be the problem? Write am send:"); return
+            if not t.isdigit(): await msg.reply_text("Order ID must be a number."); return
+            q("INSERT INTO support_active(user_id,order_ref) VALUES(%s,%s) ON CONFLICT(user_id) DO UPDATE SET order_ref=EXCLUDED.order_ref",(u.id,f"Order #{t}")); ctx.user_data["awaiting"]="support_text"; await msg.reply_text("Please describe the issue:"); return
         if state=="support_text":
             ctx.user_data["awaiting"]=None; await forward_support(update,ctx); return
         if state and state.startswith("logact:") and is_admin(u):
@@ -537,7 +547,7 @@ async def on_text(update,ctx):
             for pv in previews:
                 profile,backend=[x.strip() for x in pv.split("|",1)] if "|" in pv else (pv,pv); q("INSERT INTO log_stock(product_id,profile_link,backend_details) VALUES(%s,%s,%s)",(pid,profile,backend))
             ctx.user_data["awaiting"]=None; cnt=q("SELECT COUNT(*) FROM log_stock WHERE product_id=%s AND status='available'",(pid,),1)[0]
-            await msg.reply_text(f"✅ Log Added!\n\nCategory: {cat}\nTitle: {title}\nPrice: ₦{price:,}\nAdded: {len(previews)}\nTotal Left: {cnt}",reply_markup=M([[B("View Logs 📦",callback_data="admin_view_logs")],[B("Add Another 🪵",callback_data="admin_add_log")]]))
+            await msg.reply_text(f"✅ Log Added!\n\nCategory: {cat}\nTitle: {title}\nPrice: ₦{price:,}\nAdded: {len(previews)}\nTotal Left: {cnt}",reply_markup=M([[B("Manage Logs 🪵",callback_data="admin_view_logs")],[B("Add Another 🪵",callback_data="admin_add_log")]]))
         elif state in ("add_balance","remove_balance","edit_balance") and is_super(u):
             uid,amt=map(int,t.replace(",","").split()); ctx.user_data["awaiting"]=None
             if state=="add_balance": credit(uid,amt,"Admin credit")

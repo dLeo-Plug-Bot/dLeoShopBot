@@ -13,8 +13,8 @@ if not SIM_URL.endswith("/v1"):SIM_URL+="/v1"
 SIM_KEY=env("FIVESIM_API_KEY");GLOBE_URL=env("GLOBERBOOST_API_URL",d="https://globerboost.com/api/v2");GLOBE_KEY=env("GLOBERBOOST_API_KEY")
 MIN_FUND=100;CACHE={};LOCKS=set();SIM_H={"Authorization":f"Bearer {SIM_KEY}","Accept":"application/json"}
 POP_C=["usa","england","canada","australia","germany","france","netherlands","spain","italy","india","nigeria","brazil","indonesia","philippines","vietnam","russia","ukraine","poland","turkey","mexico","ghana","kenya","south africa"]
-POP_P=["whatsapp","telegram","facebook","instagram","google","gmail","youtube","tiktok","twitter","discord","snapchat","microsoft","apple","amazon","netflix","paypal","binance","uber","linkedin","spotify"]
-PLATFORMS=["Instagram","TikTok","Facebook","YouTube","Twitter","Telegram","WhatsApp","Spotify","Snapchat","Discord","Other"]
+POP_P=["whatsapp","telegram","facebook","instagram","google","signal","gmail","youtube","tiktok","twitter","discord","snapchat","microsoft","apple","amazon","netflix","paypal","binance","uber","linkedin","spotify"]
+PLATFORMS=["Instagram","TikTok","WhatsApp","Telegram","Facebook","Signal","YouTube","Twitter","Spotify","Snapchat","Discord","Other"]
 def q(sql,a=(),one=False):
  with psycopg.connect(DB_URL,autocommit=True,connect_timeout=10) as c:
   with c.cursor() as cur:
@@ -23,7 +23,7 @@ def q(sql,a=(),one=False):
     r=cur.fetchall();return r[0] if one and r else (None if one else r)
 def init():
  for s in ["CREATE TABLE IF NOT EXISTS users(user_id BIGINT PRIMARY KEY,username TEXT,balance BIGINT DEFAULT 0,spent BIGINT DEFAULT 0,ref_by BIGINT,ref_paid BOOLEAN DEFAULT FALSE)","ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_paid BOOLEAN DEFAULT FALSE","CREATE TABLE IF NOT EXISTS admins(username TEXT PRIMARY KEY,added_by TEXT)","CREATE TABLE IF NOT EXISTS vendors(username TEXT PRIMARY KEY,user_id BIGINT)","CREATE TABLE IF NOT EXISTS log_products(id SERIAL PRIMARY KEY,category TEXT,title TEXT,description TEXT,price BIGINT,paused BOOLEAN DEFAULT FALSE,owner_id BIGINT)","ALTER TABLE log_products ADD COLUMN IF NOT EXISTS owner_id BIGINT","ALTER TABLE log_products ADD COLUMN IF NOT EXISTS paused BOOLEAN DEFAULT FALSE","CREATE TABLE IF NOT EXISTS log_stock(id SERIAL PRIMARY KEY,product_id INT,profile_link TEXT,backend_details TEXT,status TEXT DEFAULT 'available',buyer_id BIGINT,sold_at TEXT,price BIGINT DEFAULT 0,owner_id BIGINT)","ALTER TABLE log_stock ADD COLUMN IF NOT EXISTS owner_id BIGINT","ALTER TABLE log_stock ADD COLUMN IF NOT EXISTS price BIGINT DEFAULT 0","CREATE TABLE IF NOT EXISTS vendor_sales(id SERIAL PRIMARY KEY,vendor_id BIGINT,buyer_id BIGINT,stock_id INT,price BIGINT,earning BIGINT,commission BIGINT,status TEXT DEFAULT 'pending',bank TEXT,payout_time TIMESTAMP DEFAULT NOW()+INTERVAL '24 hours')","CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)","CREATE TABLE IF NOT EXISTS payments(ref TEXT PRIMARY KEY,user_id BIGINT,amount BIGINT,status TEXT DEFAULT 'pending')","CREATE TABLE IF NOT EXISTS transactions(id SERIAL PRIMARY KEY,user_id BIGINT,amount BIGINT,type TEXT,note TEXT,created_at TEXT)","CREATE TABLE IF NOT EXISTS number_orders(id SERIAL PRIMARY KEY,user_id BIGINT,number_title TEXT,phone TEXT,price BIGINT,status TEXT DEFAULT 'active',external_id TEXT,created_at TEXT,code TEXT,country TEXT,service TEXT)","CREATE TABLE IF NOT EXISTS boost_orders(id SERIAL PRIMARY KEY,user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'processing',external_id TEXT,created_at TEXT,platform TEXT,remains BIGINT,refunded BOOLEAN DEFAULT FALSE)","CREATE TABLE IF NOT EXISTS support_active(user_id BIGINT PRIMARY KEY,order_ref TEXT)","CREATE TABLE IF NOT EXISTS number_prices(country_code TEXT,product_code TEXT,price BIGINT,PRIMARY KEY(country_code,product_code))"]:q(s)
- threading.Thread(target=payout_loop,daemon=True).start()
+ threading.Thread(target=payout_loop,daemon=True).start();threading.Thread(target=lambda:boost_services(),daemon=True).start()
 def now():return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
 def ensure(u,ref=None):q("INSERT INTO users(user_id,username,ref_by) VALUES(%s,%s,%s) ON CONFLICT(user_id) DO UPDATE SET username=EXCLUDED.username",(u.id,u.username,ref))
 def bal(uid):
@@ -91,7 +91,7 @@ def pwh():
  if ev.get("event")=="charge.success" and data.get("reference"):verify_pay(data["reference"])
  return "ok",200
 def run_web():web.run(host="0.0.0.0",port=int(os.getenv("PORT","10000")))
-def cached(k,fn,ttl=300):
+def cached(k,fn,ttl=1800):
  if k in CACHE and time.time()-CACHE[k][0]<ttl:return CACHE[k][1]
  v=fn();CACHE[k]=(time.time(),v);return v
 def pop_sort(items,pop):
@@ -113,7 +113,7 @@ def globe(action,**kw):
 def boost_services():
  def f():
   d=globe("services");return [{"id":str(s.get("service",s.get("id"))),"name":str(s.get("name","")),"cat":str(s.get("category","")),"rate":float(s.get("rate",0)),"min":int(s.get("min",10)),"max":int(s.get("max",100000))} for s in d] if isinstance(d,list) else []
- return cached("boost_services",f,300)
+ return cached("boost_services",f,1800)
 def boost_price(rate,qty):return max(50,math.ceil(float(rate)/1000*qty*setting("GLOBERBOOST_RATE",1500)+setting("GLOBERBOOST_PROFIT",500)/1000*qty))
 def platform_of(s):
  t=(s["name"]+" "+s["cat"]).lower()
@@ -185,10 +185,10 @@ async def show_products(qq,ctx,page=0):
 async def show_boost_services(qq,ctx,page=0):
  try:
   if "bsvcs" not in ctx.user_data:
-   await qq.edit_message_text("⏳ Loading boost services, wait small...",reply_markup=home_btn());svcs=await asyncio.wait_for(asyncio.to_thread(boost_services),timeout=25);ctx.user_data["bsvcs"]=[s for s in svcs if platform_of(s)==ctx.user_data["platform"]]
-  svcs=ctx.user_data["bsvcs"];items=[(i,f"{s['name'][:45]} - ₦{boost_price(s['rate'],1000):,}/1k") for i,s in enumerate(svcs)];kb,page,pages=page_items(items,page,"bsvc:",8);kb.insert(0,[B("Search Boost 🔍",callback_data="search_boost")]);await qq.edit_message_text(f"🚀 {ctx.user_data['platform']} ({page+1}/{pages})" if svcs else "No service.",reply_markup=M(kb))
+   await qq.edit_message_text("⏳ Loading boost services...",reply_markup=home_btn());svcs=await asyncio.wait_for(asyncio.to_thread(boost_services),timeout=20);ctx.user_data["bsvcs"]=[s for s in svcs if platform_of(s)==ctx.user_data["platform"]]
+  svcs=ctx.user_data["bsvcs"];items=[(i,f"{s['name'][:45]} - ₦{boost_price(s['rate'],1000):,}/1k") for i,s in enumerate(svcs)];kb,page,pages=page_items(items,page,"bsvc:",8);kb.insert(0,[B("Search Boost 🔍",callback_data="search_boost")]);kb.append([B("Back ⬅️",callback_data="boost"),B("Home 🏠",callback_data="home")]);await qq.edit_message_text(f"🚀 {ctx.user_data['platform']} ({page+1}/{pages})" if svcs else "No service.",reply_markup=M(kb))
  except Exception as e:
-  print("BOOST LOAD",repr(e),flush=True);await qq.edit_message_text("❌ Boost slow/unavailable. Try again.",reply_markup=M([[B("Try Again 🔄",callback_data="boost")],[B("Back ⬅️",callback_data="home"),B("Home 🏠",callback_data="home")]]))
+  print("BOOST LOAD",repr(e),flush=True);await qq.edit_message_text("❌ Boost slow. Try again.",reply_markup=M([[B("Try Again 🔄",callback_data="boost")],[B("Back ⬅️",callback_data="home"),B("Home 🏠",callback_data="home")]]))
 async def on_callback(update,ctx):
  qq=update.callback_query;d=qq.data;u=update.effective_user;ensure(u)
  if is_super(u):q("INSERT INTO settings(key,value) VALUES('SUPER_ID',%s) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",(str(u.id),))
@@ -242,18 +242,16 @@ async def on_callback(update,ctx):
   elif d.startswith("country:"):
    c,n=ctx.user_data["countries"][int(d.split(":")[1])];ctx.user_data.update(country_code=c,country_name=n);ctx.user_data.pop("products",None);await qq.answer();await qq.edit_message_text("⏳ Loading services...",reply_markup=home_btn());await show_products(qq,ctx)
   elif d.startswith("product:"):
-   p,n=ctx.user_data["products"][int(d.split(":")[1])];ctx.user_data.update(product_code=p,product_name=n);await qq.answer();await qq.edit_message_text("⏳ Loading servers...",reply_markup=home_btn());servers=await asyncio.to_thread(sim_servers,ctx.user_data["country_code"],p);ctx.user_data["servers"]=servers;await qq.edit_message_text(f"📞 {ctx.user_data['country_name']} {n}",reply_markup=M([[B(f"Server {i+1} - ₦{price:,}",callback_data=f"server:{i}")] for i,(op,price) in enumerate(servers)]+[[B("Back ⬅️",callback_data="buy_numbers"),B("Home 🏠",callback_data="home")]]))
+   p,n=ctx.user_data["products"][int(d.split(":")[1])];ctx.user_data.update(product_code=p,product_name=n);await qq.answer();await qq.edit_message_text("⏳ Loading servers...",reply_markup=home_btn());servers=await asyncio.to_thread(sim_servers,ctx.user_data["country_code"],p);ctx.user_data["servers"]=servers;await qq.edit_message_text(f"📞 {ctx.user_data['country_name']} {n}\nPress server to buy direct:",reply_markup=M([[B(f"Server {i+1} - ₦{price:,}",callback_data=f"server:{i}")] for i,(op,price) in enumerate(servers)]+[[B("Back ⬅️",callback_data="buy_numbers"),B("Home 🏠",callback_data="home")]]))
   elif d.startswith("server:"):
-   op,price=ctx.user_data["servers"][int(d.split(":")[1])];ctx.user_data.update(sim_operator=op,sim_price=price);await qq.answer();await qq.edit_message_text(f"Confirm\n{ctx.user_data['country_name']} - {ctx.user_data['product_name']}\n₦{price:,}\nBalance ₦{bal(u.id)[0]:,}",reply_markup=M([[B("✅ Buy Number",callback_data="buynumber")],[B("Back ⬅️",callback_data="buy_numbers"),B("Home 🏠",callback_data="home")]]))
-  elif d=="buynumber":
    if u.id in LOCKS:await qq.answer("Processing",show_alert=True);return
    LOCKS.add(u.id)
    try:
-    price=ctx.user_data["sim_price"];await qq.answer()
+    op,price=ctx.user_data["servers"][int(d.split(":")[1])];ctx.user_data.update(sim_operator=op,sim_price=price);await qq.answer();await qq.edit_message_text("⏳ Buying number...",reply_markup=home_btn())
     if bal(u.id)[0]<price:await qq.edit_message_text("Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("Back ⬅️",callback_data="buy_numbers"),B("Home 🏠",callback_data="home")]]));return
     prof=await asyncio.to_thread(lambda:requests.get(f"{SIM_URL}/user/profile",headers=SIM_H,timeout=15));print("5SIM PROFILE",prof.status_code,prof.text[:200],flush=True)
-    if prof.status_code!=200 or float(prof.json().get("balance",0))<=0:await qq.edit_message_text("❌ 5sim balance/service unavailable.",reply_markup=home_btn());return
-    r=await asyncio.to_thread(lambda:requests.get(f"{SIM_URL}/user/buy/activation/{ctx.user_data['country_code']}/{ctx.user_data['sim_operator']}/{ctx.user_data['product_code']}",headers=SIM_H,timeout=20));print("5SIM BUY",r.status_code,r.text[:250],flush=True)
+    if prof.status_code!=200 or float(prof.json().get("balance",0))<=0:await qq.edit_message_text("❌ 5sim unavailable.",reply_markup=home_btn());return
+    r=await asyncio.to_thread(lambda:requests.get(f"{SIM_URL}/user/buy/activation/{ctx.user_data['country_code']}/{op}/{ctx.user_data['product_code']}",headers=SIM_H,timeout=20));print("5SIM BUY",r.status_code,r.text[:250],flush=True)
     if r.status_code!=200:await qq.edit_message_text(f"❌ 5sim: {r.text[:180]}",reply_markup=back("buy_numbers"));return
     o=r.json();debit(u.id,price,"Number purchase");title=f"{ctx.user_data['country_name']} - {ctx.user_data['product_name']}";oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,external_id,created_at,country,service) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(u.id,title,o["phone"],price,str(o["id"]),now(),ctx.user_data["country_code"],ctx.user_data["product_code"]),1)[0]
     await qq.edit_message_text(f"✅ Number Purchased\nOrder #{oid}\n{title}\nNumber: {o['phone']}\n₦{price:,}\nWaiting code...",reply_markup=M([[B("❌ Cancel Order",callback_data=f"cancelnum:{oid}")],[B("My Numbers 📞",callback_data="my_numbers")],[B("Back ⬅️",callback_data="buy_numbers"),B("Home 🏠",callback_data="home")]]));asyncio.create_task(poll_number(ctx,oid));await notify(ctx,f"📞 NUMBER SALE {title} ₦{price:,} Buyer {u.id}")
@@ -265,7 +263,7 @@ async def on_callback(update,ctx):
    if row and row[2]=="active":await asyncio.to_thread(lambda:requests.get(f"{SIM_URL}/user/cancel/{row[1]}",headers=SIM_H,timeout=15));q("UPDATE number_orders SET status='cancelled' WHERE id=%s",(oid,));credit(u.id,row[0],"Number cancel refund");await qq.edit_message_text(f"❌ Cancelled ₦{row[0]:,} refunded.",reply_markup=home_btn())
   elif d=="my_numbers":
    rows=q("SELECT id,number_title,phone,price,status,code FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 15",(u.id,));await qq.answer();await qq.edit_message_text("My Numbers\n\n"+"\n".join([f"#{i} {t} {ph} ₦{p:,} {s} {c or ''}" for i,t,ph,p,s,c in rows] or ["No numbers"]),reply_markup=back("wallet"))
-  elif d=="boost":await qq.answer();await qq.edit_message_text("🚀 BOOST",reply_markup=M([[B("Search Boost 🔍",callback_data="search_boost")]]+[[B(p,callback_data=f"bplat:{i}")] for i,p in enumerate(PLATFORMS)]+[[B("Back ⬅️",callback_data="home"),B("Home 🏠",callback_data="home")]]))
+  elif d=="boost":await qq.answer();ctx.user_data.pop("bsvcs",None);await qq.edit_message_text("🚀 BOOST\nChoose platform:",reply_markup=M([[B("Search Boost 🔍",callback_data="search_boost")]]+[[B(p,callback_data=f"bplat:{i}")] for i,p in enumerate(PLATFORMS)]+[[B("Back ⬅️",callback_data="home"),B("Home 🏠",callback_data="home")]]))
   elif d.startswith("bplat:"):ctx.user_data["platform"]=PLATFORMS[int(d.split(":")[1])];ctx.user_data.pop("bsvcs",None);await qq.answer();await show_boost_services(qq,ctx)
   elif d.startswith("bsvc:"):
    s=ctx.user_data["bsvcs"][int(d.split(":")[1])];ctx.user_data["bsvc"]=s;ctx.user_data["awaiting"]="boost_qty";await qq.answer();await qq.edit_message_text(f"🚀 {s['name']}\n₦{boost_price(s['rate'],1000):,}/1k\nMin {s['min']:,} Max {s['max']:,}\nSend quantity:",reply_markup=back("boost"))
@@ -276,7 +274,7 @@ async def on_callback(update,ctx):
     s=ctx.user_data["bsvc"];qty=ctx.user_data["bqty"];link=ctx.user_data["blink"];price=boost_price(s["rate"],qty);await qq.answer()
     if bal(u.id)[0]<price:await qq.edit_message_text("Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("Back ⬅️",callback_data="boost"),B("Home 🏠",callback_data="home")]]));return
     balres=await asyncio.to_thread(globe,"balance")
-    if not isinstance(balres,dict) or float(balres.get("balance",0))<=0:await qq.edit_message_text("❌ GloberBoost balance/service unavailable.",reply_markup=home_btn());return
+    if not isinstance(balres,dict) or float(balres.get("balance",0))<=0:await qq.edit_message_text("❌ GloberBoost unavailable.",reply_markup=home_btn());return
     await qq.edit_message_text("⏳ Placing real boost order...",reply_markup=home_btn());res=await asyncio.to_thread(globe,"add",service=s["id"],link=link,quantity=qty)
     if not isinstance(res,dict) or "order" not in res:await qq.edit_message_text(f"❌ GloberBoost: {str(res)[:200]}",reply_markup=back("boost"));return
     debit(u.id,price,f"Boost {s['name']}");oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at,platform) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(u.id,s["name"],link,price,qty,str(res["order"]),now(),ctx.user_data.get("platform","")),1)[0]

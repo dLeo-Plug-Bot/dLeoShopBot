@@ -3,7 +3,6 @@ from datetime import datetime,timezone
 from flask import Flask,request
 from telegram import Update,InlineKeyboardButton as B,InlineKeyboardMarkup as M
 from telegram.ext import Application,CommandHandler,CallbackQueryHandler,MessageHandler,ContextTypes,filters
-
 def env(*n,d=""):
     for x in n:
         if os.getenv(x,"").strip(): return os.getenv(x).strip()
@@ -15,9 +14,8 @@ SIM_URL=env("FIVESIM_API_URL",d="https://5sim.net/v1").rstrip("/")
 if not SIM_URL.endswith("/v1"): SIM_URL+="/v1"
 SIM_KEY=env("FIVESIM_API_KEY"); GLOBE_URL=env("GLOBERBOOST_API_URL"); GLOBE_KEY=env("GLOBERBOOST_API_KEY")
 MIN_FUND=100; CACHE={}; SIM_H={"Authorization":f"Bearer {SIM_KEY}","Accept":"application/json"}
-
 def q(sql,a=(),one=False):
-    with psycopg.connect(DB_URL,autocommit=True) as c:
+    with psycopg.connect(DB_URL,autocommit=True,connect_timeout=8,options="-c statement_timeout=12000") as c:
         with c.cursor() as cur:
             cur.execute(sql,a)
             if cur.description:
@@ -70,17 +68,16 @@ async def notify(ctx,text):
     for (uid,) in q("SELECT user_id FROM users WHERE lower(username)=%s OR lower(username) IN (SELECT lower(username) FROM admins)",(SUPER,)):
         try: await ctx.bot.send_message(uid,text)
         except: pass
-
 def verify_pay(ref):
     try:
-        r=requests.get(f"https://api.paystack.co/transaction/verify/{ref}",headers={"Authorization":f"Bearer {PAYSTACK}"},timeout=15)
+        r=requests.get(f"https://api.paystack.co/transaction/verify/{ref}",headers={"Authorization":f"Bearer {PAYSTACK}"},timeout=12)
         d=r.json(); print("PAYSTACK",ref,r.status_code,r.text[:200],flush=True)
         if d.get("status") and d["data"]["status"]=="success":
             row=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
             if row and row[2]=="pending":
                 amt=d["data"]["amount"]//100
                 q("UPDATE payments SET status='success',amount=%s WHERE ref=%s",(amt,ref)); credit(row[0],amt,"Funding via Paystack Transfer")
-                requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",json={"chat_id":row[0],"text":f"✅ Payment confirmed. ₦{amt:,} added. Balance: ₦{bal(row[0])[0]:,}"},timeout=15)
+                requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",json={"chat_id":row[0],"text":f"✅ Payment confirmed. ₦{amt:,} added. Balance: ₦{bal(row[0])[0]:,}"},timeout=12)
                 return True
             return bool(row and row[2]=="success")
     except Exception as e: print("PAY ERROR",repr(e),flush=True)
@@ -103,27 +100,43 @@ def pwh():
     if ev.get("event")=="charge.success" and data.get("reference"): verify_pay(data["reference"])
     if ev.get("event")=="bank.transfer.rejected" and data.get("reference"):
         row=q("SELECT user_id FROM payments WHERE ref=%s",(data["reference"],),1)
-        if row: requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",json={"chat_id":row[0],"text":"❌ Transfer rejected. Please send the exact amount to a new account number. Paystack will refund the wrong amount."},timeout=15)
+        if row: requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",json={"chat_id":row[0],"text":"❌ Transfer rejected. Please send the exact amount to a new account number. Paystack will refund the wrong amount."},timeout=12)
     return "ok",200
 def run_web(): web.run(host="0.0.0.0",port=int(os.getenv("PORT","10000")))
-
 def cached(key,fn,ttl=120):
     if key in CACHE and time.time()-CACHE[key][0]<ttl: return CACHE[key][1]
     v=fn(); CACHE[key]=(time.time(),v); return v
 def sim_countries():
-    return cached("countries",lambda: sorted([(k,v.get("text_en",k.title())) for k,v in requests.get(f"{SIM_URL}/guest/countries",timeout=20).json().items()],key=lambda x:x[1]),3600)
+    def f():
+        d=requests.get(f"{SIM_URL}/guest/countries",timeout=12).json(); allc=[(k,v.get("text_en",k.title())) for k,v in d.items()]
+        first=["usa","england","canada","australia","germany"]
+        def rank(x):
+            for i,w in enumerate(first):
+                if w==x[0].lower() or w==x[1].lower(): return i
+            if x[1].lower() in ("united states","united kingdom"): return 0 if "states" in x[1].lower() else 1
+            return 99
+        return sorted(allc,key=lambda x:(rank(x),x[1]))
+    return cached("countries",f,3600)
 def sim_products(country):
-    return cached("prod_"+country,lambda: sorted([(k,k.title()) for k in requests.get(f"{SIM_URL}/guest/products/{country}/any",timeout=20).json().keys()]),600)
+    def f():
+        d=requests.get(f"{SIM_URL}/guest/products/{country}/any",timeout=12).json(); out=[]
+        for k,v in d.items():
+            try: price=math.ceil(float(v.get("Price",0))*setting("FIVESIM_RATE")+setting("FIVESIM_PROFIT"))
+            except: price=0
+            out.append((k,f"{k.title()} - ₦{price:,}" if price else k.title()))
+        first=["whatsapp","telegram","signal","tiktok","facebook","instagram","twitter","google","gmail","apple","microsoft","discord","snapchat","netflix","amazon","paypal"]
+        return sorted(out,key=lambda x:(first.index(x[0].lower()) if x[0].lower() in first else 99,x[0]))
+    return cached("prod_"+country,f,600)
 def sim_price(country,product):
     manual=q("SELECT price FROM number_prices WHERE country_code=%s AND product_code=%s",(country,product),1)
-    r=requests.get(f"{SIM_URL}/guest/prices",params={"country":country,"product":product},timeout=20)
+    r=requests.get(f"{SIM_URL}/guest/prices",params={"country":country,"product":product},timeout=12)
     print("5SIM PRICE",country,product,r.status_code,r.text[:250],flush=True)
     data=r.json()[country][product]; ops=[(float(v["cost"]),k) for k,v in data.items() if v.get("count",0)>0]
     if not ops: return None
     cost,operator=max(ops)
     return operator,int(manual[0]) if manual else math.ceil(cost*setting("FIVESIM_RATE")+setting("FIVESIM_PROFIT"))
 def globe(action,**kw):
-    r=requests.post(GLOBE_URL,data={"key":GLOBE_KEY,"action":action,**kw},timeout=25)
+    r=requests.post(GLOBE_URL,data={"key":GLOBE_KEY,"action":action,**kw},timeout=12)
     print("GLOBERBOOST",action,r.status_code,r.text[:250],flush=True); return r.json()
 def boost_services():
     def f():
@@ -133,13 +146,12 @@ def boost_services():
         return out
     return cached("boost_services",f,300)
 def boost_price(rate,qty): return max(50,math.ceil(float(rate)/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty))
-PLATFORMS=["Facebook","Instagram","TikTok","Twitter","YouTube","Telegram","WhatsApp","Spotify","Snapchat","Discord"]
+PLATFORMS=["TikTok","Facebook","Instagram","Twitter","YouTube","Telegram","WhatsApp","Spotify","Snapchat","Discord"]
 def platform_of(s):
     t=(s["name"]+" "+s["cat"]).lower()
     for p in PLATFORMS:
         if p.lower() in t or (p=="Twitter" and " x " in " "+t+" "): return p
     return "Other"
-
 async def poll_number(ctx,oid):
     for _ in range(90):
         await asyncio.sleep(10)
@@ -147,7 +159,7 @@ async def poll_number(ctx,oid):
         if not row or row[4]!="active": return
         uid,title,phone,price,_,ext=row
         try:
-            d=requests.get(f"{SIM_URL}/user/check/{ext}",headers=SIM_H,timeout=20).json(); sms=d.get("sms") or []
+            d=requests.get(f"{SIM_URL}/user/check/{ext}",headers=SIM_H,timeout=12).json(); sms=d.get("sms") or []
             if sms:
                 code=sms[0].get("code") or sms[0].get("text")
                 q("UPDATE number_orders SET status='completed',code=%s WHERE id=%s",(str(code),oid))
@@ -156,7 +168,7 @@ async def poll_number(ctx,oid):
         except Exception as e: print("NUMBER POLL",repr(e),flush=True)
     row=q("SELECT user_id,phone,price,status,external_id FROM number_orders WHERE id=%s",(oid,),1)
     if row and row[3]=="active":
-        try: requests.get(f"{SIM_URL}/user/cancel/{row[4]}",headers=SIM_H,timeout=20)
+        try: requests.get(f"{SIM_URL}/user/cancel/{row[4]}",headers=SIM_H,timeout=12)
         except: pass
         credit(row[0],row[2],"Number refund - no code received"); q("UPDATE number_orders SET status='expired' WHERE id=%s",(oid,))
         await ctx.bot.send_message(row[0],f"❌ No code was received for {row[1]}. ₦{row[2]:,} has been refunded.")
@@ -179,7 +191,6 @@ async def poll_boost(ctx,oid):
         await asyncio.sleep(60); r=q("SELECT status,refunded FROM boost_orders WHERE id=%s",(oid,),1)
         if not r or r[1] or r[0]=="completed": return
         await check_boost(ctx,oid)
-
 def home_kb(user):
     kb=[[B("BUY LOGS 🪵 - LIVE",callback_data="cat_logs")],[B("BUY NUMBERS 📞 - LIVE",callback_data="buy_numbers")],[B("BOOST 🚀 - LIVE",callback_data="boost")],[B("Wallet 💰",callback_data="wallet"),B("Profile 👤",callback_data="profile")],[B("Referral 🎁",callback_data="referral"),B("Help 🛠️",callback_data="help")]]
     if is_admin(user): kb.append([B("Admin Panel ⚙️",callback_data="admin")])
@@ -218,7 +229,7 @@ async def show_products(qq,ctx,page=0,search=""):
     kb,page,pages=page_kb(items,page,"product:",8,[[B("Search 🔍",callback_data="search_product")]])
     await qq.edit_message_text(f"📞 {ctx.user_data['country_name']}\nSelect Platform (Page {page+1}/{pages})",reply_markup=M(kb))
 async def show_boost_platforms(qq,ctx,page=0,search=""):
-    plats=sorted(set(platform_of(s) for s in boost_services())); ctx.user_data["platforms"]=plats
+    plats=sorted(set(platform_of(s) for s in boost_services()),key=lambda p:(PLATFORMS.index(p) if p in PLATFORMS else 99,p)); ctx.user_data["platforms"]=plats
     items=[(i,p) for i,p in enumerate(plats) if search.lower() in p.lower()]
     kb,page,pages=page_kb(items,page,"bplat:",8,[[B("Search 🔍",callback_data="search_bplat")]])
     await qq.edit_message_text(f"🚀 Boost Account\nSelect Platform (Page {page+1}/{pages})",reply_markup=M(kb))
@@ -227,7 +238,6 @@ async def show_boost_services(qq,ctx,page=0,search=""):
     ctx.user_data["bsvcs"]=svcs; items=[(i,f"{s['name']} | ₦{boost_price(s['rate'],1000):,}/1k | Min {s['min']} Max {s['max']}") for i,s in enumerate(svcs)]
     kb,page,pages=page_kb(items,page,"bsvc:",6,[[B("Search 🔍",callback_data="search_bsvc")]])
     await qq.edit_message_text(f"🚀 {plat}\nSelect Service (Page {page+1}/{pages})",reply_markup=M(kb))
-
 async def on_callback(update,ctx):
     qq=update.callback_query; u=qq.from_user; d=qq.data; ensure(u)
     try:
@@ -269,11 +279,11 @@ async def on_callback(update,ctx):
             phone,price,st,ext,code=r
             if st=="completed" or code: await qq.edit_message_text(f"✅ Order Completed\n\nNumber: {phone}\nCode: `{code}`",parse_mode="Markdown"); return
             if st!="active": await qq.edit_message_text(f"This order is already {st}."); return
-            data=requests.get(f"{SIM_URL}/user/check/{ext}",headers=SIM_H,timeout=20).json(); sms=data.get("sms") or []
+            data=requests.get(f"{SIM_URL}/user/check/{ext}",headers=SIM_H,timeout=12).json(); sms=data.get("sms") or []
             if sms:
                 code=sms[0].get("code") or sms[0].get("text"); q("UPDATE number_orders SET status='completed',code=%s WHERE id=%s",(str(code),oid))
                 await qq.edit_message_text(f"✅ Order Completed\n\nNumber: {phone}\nCode: `{code}`",parse_mode="Markdown"); return
-            requests.get(f"{SIM_URL}/user/cancel/{ext}",headers=SIM_H,timeout=20); credit(u.id,price,"Number cancelled refund"); q("UPDATE number_orders SET status='cancelled' WHERE id=%s",(oid,))
+            requests.get(f"{SIM_URL}/user/cancel/{ext}",headers=SIM_H,timeout=12); credit(u.id,price,"Number cancelled refund"); q("UPDATE number_orders SET status='cancelled' WHERE id=%s",(oid,))
             await qq.edit_message_text(f"❌ Order Cancelled\n\nNumber: {phone}\nRefund: ₦{price:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("My Numbers 📞",callback_data="my_numbers")]]))
         elif d=="my_boosts":
             await qq.answer(); rows=q("SELECT id FROM boost_orders WHERE user_id=%s AND status NOT IN ('completed','partial','canceled','cancelled') ORDER BY id DESC LIMIT 15",(u.id,))
@@ -323,15 +333,12 @@ async def on_callback(update,ctx):
                 ctx.user_data["awaiting"]="manual_price"; await qq.edit_message_text(f"Set manual price for {ctx.user_data['country_name']} | {name}\nSend amount, or 0 to clear.",reply_markup=back("admin")); return
             p=sim_price(ctx.user_data["country_code"],code)
             if not p: await qq.edit_message_text("No numbers available.",reply_markup=back("buy_numbers")); return
-            ctx.user_data["sim_operator"],ctx.user_data["sim_price"]=p
-            await qq.edit_message_text(f"📞 {ctx.user_data['country_name']} - {name}\n\nPrice: ₦{p[1]:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B(f"BUY NUMBER - ₦{p[1]:,}",callback_data="buynumber")],[B("Back ⬅️",callback_data="buy_numbers")]]))
-        elif d=="buynumber":
-            await qq.answer(); price=ctx.user_data["sim_price"]; country=ctx.user_data["country_code"]; product=ctx.user_data["product_code"]
-            if bal(u.id)[0]<price: await qq.edit_message_text("Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]])); return
-            r=requests.get(f"{SIM_URL}/user/buy/activation/{country}/{ctx.user_data['sim_operator']}/{product}",headers=SIM_H,timeout=30)
+            ctx.user_data["sim_operator"],ctx.user_data["sim_price"]=p; price=p[1]; country=ctx.user_data["country_code"]; product=code
+            if bal(u.id)[0]<price: await qq.edit_message_text(f"Insufficient balance.\nPrice: ₦{price:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("Back ⬅️",callback_data="buy_numbers")]])); return
+            r=requests.get(f"{SIM_URL}/user/buy/activation/{country}/{p[0]}/{product}",headers=SIM_H,timeout=12)
             print("5SIM BUY",r.status_code,r.text[:250],flush=True)
-            if r.status_code!=200: await qq.edit_message_text(f"Could not buy number. 5sim said: {r.text[:180]}"); return
-            o=r.json(); debit(u.id,price,f"Number - {ctx.user_data['country_name']} {ctx.user_data['product_name']}"); title=f"{ctx.user_data['country_name']} - {ctx.user_data['product_name']}"
+            if r.status_code!=200: await qq.edit_message_text(f"Could not buy number. 5sim said: {r.text[:180]}",reply_markup=back("buy_numbers")); return
+            o=r.json(); debit(u.id,price,f"Number - {ctx.user_data['country_name']} {name}"); title=f"{ctx.user_data['country_name']} - {name}"
             oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at,country,service) VALUES(%s,%s,%s,%s,'active',%s,%s,%s,%s) RETURNING id",(u.id,title,o["phone"],price,str(o["id"]),now(),country,product),1)[0]
             await qq.edit_message_text(f"✅ Number Purchased\n\n{title}\nNumber: `{o['phone']}`\nPrice: ₦{price:,}\nStatus: Waiting for code",parse_mode="Markdown",reply_markup=M([[B("❌ Cancel Order",callback_data=f"cancelnum:{oid}")],[B("My Numbers 📞",callback_data="my_numbers")]]))
             asyncio.create_task(poll_number(ctx,oid)); await notify(ctx,f"📞 NEW NUMBER SALE\nBuyer: {u.id}\n{title} - ₦{price:,}")
@@ -416,7 +423,6 @@ async def on_callback(update,ctx):
         print("CALLBACK ERROR",d,repr(e),flush=True)
         try: await qq.message.reply_text(f"❌ Error: {e}")
         except: pass
-
 async def on_text(update,ctx):
     u=update.effective_user; msg=update.message; t=msg.text.strip(); ensure(u); state=ctx.user_data.get("awaiting")
     try:
@@ -424,7 +430,7 @@ async def on_text(update,ctx):
             if not t.isdigit() or int(t)<MIN_FUND: await msg.reply_text(f"Please send a valid amount. Minimum is ₦{MIN_FUND}."); return
             amt=int(t); ctx.user_data["awaiting"]=None; ref=f"dleo_{u.id}_{uuid.uuid4().hex[:8]}"
             q("INSERT INTO payments(ref,user_id,amount) VALUES(%s,%s,%s)",(ref,u.id,amt))
-            r=requests.post("https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAYSTACK}"},json={"email":f"user{u.id}@dleoplug.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=25)
+            r=requests.post("https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAYSTACK}"},json={"email":f"user{u.id}@dleoplug.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=12)
             d=r.json(); print("PAYSTACK CHARGE",r.status_code,r.text[:400],flush=True)
             data=d.get("data",{}) if isinstance(d,dict) else {}; acct=data.get("account_number"); bank=data.get("bank",{}); bank_name=bank.get("name") if isinstance(bank,dict) else bank
             if acct:
@@ -432,7 +438,7 @@ async def on_text(update,ctx):
             else:
                 base=os.getenv("RENDER_EXTERNAL_URL","").rstrip("/"); payload={"email":f"user{u.id}@dleoplug.com","amount":amt*100,"reference":ref}
                 if base: payload["callback_url"]=base+"/paystack/callback"
-                r2=requests.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":f"Bearer {PAYSTACK}"},json=payload,timeout=20); d2=r2.json()
+                r2=requests.post("https://api.paystack.co/transaction/initialize",headers={"Authorization":f"Bearer {PAYSTACK}"},json=payload,timeout=12); d2=r2.json()
                 print("PAYSTACK FALLBACK",r2.status_code,r2.text[:250],flush=True)
                 if d2.get("status"): await msg.reply_text(f"Transfer account could not be created: {d.get('message','unknown error')}\n\nUse payment link below instead.",reply_markup=M([[B("💳 Pay Now",url=d2["data"]["authorization_url"])],[B("✅ I Have Paid - Verify Payment",callback_data=f"check_pay:{ref}")]]))
                 else: await msg.reply_text(f"❌ Could not create payment: {d.get('message') or d2.get('message')}")
@@ -443,18 +449,18 @@ async def on_text(update,ctx):
             kb.append([B("Back ⬅️",callback_data="cat_logs")]); await msg.reply_text("Search Results:" if rows else "No logs found.",reply_markup=M(kb))
         elif state=="search_country":
             ctx.user_data["awaiting"]=None; ctx.user_data["csearch"]=t; ctx.user_data["countries"]=sim_countries()
-            items=[(i,n) for i,(c,n) in enumerate(sim_countries()) if t.lower() in n.lower() or t.lower() in c.lower()]; kb,_,_=page_kb(items,0,"country:")
+            items=[(i,n) for i,(c,n) in enumerate(sim_countries()) if t.lower() in n.lower() or t.lower() in c.lower()]; kb,_,_=page_kb(items,0,"country:",8,[[B("Search 🔍",callback_data="search_country")]])
             await msg.reply_text("Select Country:",reply_markup=M(kb))
         elif state=="search_product":
             ctx.user_data["awaiting"]=None; ctx.user_data["psearch"]=t; items=[(i,n) for i,(c,n) in enumerate(ctx.user_data["products"]) if t.lower() in n.lower()]
-            kb,_,_=page_kb(items,0,"product:"); await msg.reply_text("Select Platform:",reply_markup=M(kb))
+            kb,_,_=page_kb(items,0,"product:",8,[[B("Search 🔍",callback_data="search_product")]]); await msg.reply_text("Select Platform:",reply_markup=M(kb))
         elif state=="search_bplat":
             ctx.user_data["awaiting"]=None; ctx.user_data["bpsearch"]=t; items=[(i,p) for i,p in enumerate(ctx.user_data["platforms"]) if t.lower() in p.lower()]
-            kb,_,_=page_kb(items,0,"bplat:"); await msg.reply_text("Select Platform:",reply_markup=M(kb))
+            kb,_,_=page_kb(items,0,"bplat:",8,[[B("Search 🔍",callback_data="search_bplat")]]); await msg.reply_text("Select Platform:",reply_markup=M(kb))
         elif state=="search_bsvc":
             ctx.user_data["awaiting"]=None; ctx.user_data["bssearch"]=t; plat=ctx.user_data["platform"]
             svcs=[s for s in boost_services() if platform_of(s)==plat and t.lower() in (s["name"]+" "+s["cat"]).lower()]; ctx.user_data["bsvcs"]=svcs
-            items=[(i,f"{s['name']} | ₦{boost_price(s['rate'],1000):,}/1k | Min {s['min']} Max {s['max']}") for i,s in enumerate(svcs)]; kb,_,_=page_kb(items,0,"bsvc:",6)
+            items=[(i,f"{s['name']} | ₦{boost_price(s['rate'],1000):,}/1k | Min {s['min']} Max {s['max']}") for i,s in enumerate(svcs)]; kb,_,_=page_kb(items,0,"bsvc:",6,[[B("Search 🔍",callback_data="search_bsvc")]])
             await msg.reply_text("Select Service:",reply_markup=M(kb))
         elif state=="boost_qty":
             s=ctx.user_data["bsvc"]
@@ -517,9 +523,8 @@ async def on_text(update,ctx):
         else: ctx.user_data["awaiting"]=None; await start(update,ctx)
     except Exception as e:
         print("TEXT ERROR",state,repr(e),flush=True); await msg.reply_text(f"❌ Error: {e}\nPlease check the format and try again.")
-
 def main():
     init(); threading.Thread(target=run_web,daemon=True).start(); print("Bot starting...",flush=True)
-    app=Application.builder().token(TOKEN).build()
-    app.add_handler(CommandHandler("start",start)); app.add_handler(CallbackQueryHandler(on_callback)); app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,on_text)); app.run_polling()
+    app=Application.builder().token(TOKEN).concurrent_updates(True).build()
+    app.add_handler(CommandHandler("start",start)); app.add_handler(CallbackQueryHandler(on_callback)); app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,on_text)); app.run_polling(drop_pending_updates=True,timeout=30)
 if __name__=="__main__": main()

@@ -15,7 +15,7 @@ if not SIM_URL.endswith("/v1"): SIM_URL+="/v1"
 SIM_KEY=env("FIVESIM_API_KEY"); GLOBE_URL=env("GLOBERBOOST_API_URL"); GLOBE_KEY=env("GLOBERBOOST_API_KEY")
 MIN_FUND=100; CACHE={}; SIM_H={"Authorization":f"Bearer {SIM_KEY}","Accept":"application/json"}
 def q(sql,a=(),one=False):
-    with psycopg.connect(DB_URL,autocommit=True,connect_timeout=8,options="-c statement_timeout=12000") as c:
+    with psycopg.connect(DB_URL,autocommit=True,connect_timeout=8) as c:
         with c.cursor() as cur:
             cur.execute(sql,a)
             if cur.description:

@@ -1,4 +1,4 @@
-import os, sqlite3, logging, requests, uuid, time, math, re
+import os, psycopg, logging, requests, uuid, time, math, re
 from datetime import datetime, timezone
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
@@ -18,7 +18,9 @@ def get_env(*names):
 BOT_TOKEN=get_env("BOT_TOKEN","TELEGRAM_BOT_TOKEN")
 PAYSTACK_SECRET=get_env("PAYSTACK_SECRET_KEY","PAYSTACK_SECRET")
 SUPER_ADMIN=get_env("SUPER_ADMIN_USERNAME","SUPER_ADMIN").replace("@","").lower().strip() or "hardesoy3"
-DB="shop.db"
+
+DATABASE_URL=get_env("DATABASE_URL")
+
 FIVESIM_API_URL=get_env("FIVESIM_API_URL","NUMBERS_API_URL")
 FIVESIM_API_KEY=get_env("FIVESIM_API_KEY","NUMBERS_API_KEY")
 GLOBERBOOST_API_URL=get_env("GLOBERBOOST_API_URL","BOOST_API_URL")
@@ -56,8 +58,33 @@ def resolve_country_strict(q, countries):
 def extract_code(raw):
     if raw is None: return ""
     m=re.findall(r"\d{3,8}",str(raw)); return m[0] if m else ""
+def _translate(s):
+    s=s.replace("INTEGER PRIMARY KEY AUTOINCREMENT","BIGSERIAL PRIMARY KEY")
+
+    s=s.replace("INTEGER","BIGINT")
+
+    s=s.replace("INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)","INSERT INTO settings (key,value) VALUES (%s,%s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value")
+    s=s.replace("INSERT OR REPLACE INTO number_prices (country_code,country_name,product_code,product_name,price) VALUES (?,?,?,?,?)","INSERT INTO number_prices (country_code,country_name,product_code,product_name,price) VALUES (%s,%s,%s,%s,%s) ON CONFLICT (country_code,product_code) DO UPDATE SET country_name=EXCLUDED.country_name,product_name=EXCLUDED.product_name,price=EXCLUDED.price")
+
+    s=s.replace("INSERT OR REPLACE INTO settings (key,value) VALUES ('ADMIN_CHAT_IDS',?)","INSERT INTO settings (key,value) VALUES ('ADMIN_CHAT_IDS',%s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value")
+    s=s.replace("INSERT OR REPLACE INTO admins (username,added_by) VALUES (?,?)","INSERT INTO admins (username,added_by) VALUES (%s,%s) ON CONFLICT (username) DO UPDATE SET added_by=EXCLUDED.added_by")
+
+    s=s.replace("INSERT OR REPLACE INTO","INSERT INTO")
+    s=s.replace("ORDER BY rowid","ORDER BY id")
+    return s.replace("?","%s")
+class _Conn:
+    def __init__(self): self.c=psycopg.connect(DATABASE_URL,autocommit=False)
+    def execute(self,sql,params=()): return self.c.execute(_translate(sql),params)
+    def cursor(self): return _Cur(self)
+    def commit(self): self.c.commit()
+    def close(self): self.c.close()
+class _Cur:
+    def __init__(self,conn): self.conn=conn; self.r=None
+    def execute(self,sql,params=()): self.r=self.conn.execute(sql,params); return self
+    def fetchone(self): return self.r.fetchone()
+    def fetchall(self): return self.r.fetchall()
 def db():
-    conn=sqlite3.connect(DB,check_same_thread=False)
+        conn=_Conn()
     conn.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER DEFAULT 0, spent INTEGER DEFAULT 0, ref_by INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, added_by TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS log_products (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, title TEXT, description TEXT, price INTEGER)")
@@ -862,7 +889,7 @@ async def on_message(update,context):
             conn=db(); cur=conn.cursor()
             row=cur.execute("SELECT id FROM log_products WHERE category=? AND title=?",(cat,title)).fetchone()
             if row: pid=row[0]; cur.execute("UPDATE log_products SET price=?, description=? WHERE id=?",(price,f"{title} - {cat}",pid))
-            else: cur.execute("INSERT INTO log_products (category,title,description,price) VALUES (?,?,?,?)",(cat,title,f"{title} - {cat}",price)); pid=cur.lastrowid
+            else: cur.execute("INSERT INTO log_products (category,title,description,price) VALUES (?,?,?,?)",(cat,title,f"{title} - {cat}",price)); pid=cur.execute("SELECT id FROM log_products WHERE category=? AND title=? ORDER BY id DESC",(cat,title)).fetchone()[0]
             added=0
             for pv in previews:
                 if "|" in pv: profile,backend=[x.strip() for x in pv.split("|",1)]

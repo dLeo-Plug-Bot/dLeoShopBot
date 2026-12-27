@@ -281,9 +281,9 @@ def low_loop():
   except Exception as e:print("LOW",repr(e),flush=True)
 def add_coadmin(uid):
  row=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=row[0]if row else""
-    q("UPDATE vendors SET status='approved',role='coadmin' WHERE user_id=%s",(uid,))
-   q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name) SELECT %s,%s,'approved','coadmin','','','','','','' WHERE NOT EXISTS (SELECT 1 FROM vendors WHERE user_id=%s)",(uid,uname or "",uid))
-   CACHE.pop(f"role:{uid}",None)
+ q("UPDATE vendors SET status='approved',role='coadmin' WHERE user_id=%s",(uid,))
+ q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name) SELECT %s,%s,'approved','coadmin','','','','','','' WHERE NOT EXISTS (SELECT 1 FROM vendors WHERE user_id=%s)",(uid,uname or "",uid))
+ CACHE.pop(f"role:{uid}",None)
 async def start(up,ctx):
  ctx.user_data.clear();u=up.effective_user;ref=int(ctx.args[0])if ctx.args and ctx.args[0].isdigit()and int(ctx.args[0])!=u.id else None;ensure(u,ref)
  if flags(u.id)[0]:await up.message.reply_text("🚫 You have been banned.");return

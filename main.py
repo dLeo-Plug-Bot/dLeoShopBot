@@ -574,7 +574,7 @@ async def coadmin_cmd(up,ctx):
   try:add_coadmin(uid);await ctx.bot.send_message(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.")
   except Exception as e:print("COADMIN",repr(e),flush=True);await up.message.reply_text(f"❌ Co-admin failed: {e}")
 async def msg(up,ctx):
- u=up.effective_user;ensure(u);text=(up.message.text or"").strip()
+ u=up.effective_user;ensure(u);text=(up.message.text or up.message.caption or "").strip()
  if flags(u.id)[0]and not is_super(u):await up.message.reply_text("🚫 Banned.");return
  if text.lower()in("hi","hello","hey","cancel","/cancel"):ctx.user_data.pop("await",None)
  if is_super(u)and up.message.reply_to_message:
@@ -682,7 +682,7 @@ async def msg(up,ctx):
  if aw=="a_broadcast"and is_super(u):
   sent=0
   for(uid,)in q("SELECT user_id FROM users"):
-   try:await ctx.bot.send_message(uid,text);sent+=1
+   try:await (ctx.bot.send_photo(uid,up.message.photo[-1].file_id,caption=text or None) if up.message.photo else ctx.bot.send_video(uid,up.message.video.file_id,caption=text or None) if up.message.video else ctx.bot.send_message(uid,text));sent+=1
    except:pass
   await up.message.reply_text(f"✅ Broadcast sent to {sent}.");return
  low=" "+re.sub(r"[^a-z0-9 ]"," ",text.lower())+" "
@@ -719,6 +719,6 @@ def main():
  threading.Thread(target=countries,daemon=True).start();threading.Thread(target=services,daemon=True).start()
  app=Application.builder().token(TOKEN).concurrent_updates(True).build()
  app.add_handler(CommandHandler("start",start));app.add_handler(CommandHandler("approve_vendor",approve_cmd));app.add_handler(CommandHandler("add_coadmin",coadmin_cmd))
- app.add_handler(CallbackQueryHandler(cb));app.add_handler(MessageHandler(filters.TEXT&~filters.COMMAND,msg));app.add_error_handler(err)
+ app.add_handler(CallbackQueryHandler(cb));app.add_handler(MessageHandler((filters.TEXT|filters.PHOTO|filters.VIDEO)&~filters.COMMAND,msg));app.add_error_handler(err)
  print("BOT STARTED",flush=True);app.run_polling(drop_pending_updates=True)
 if __name__=="__main__":main()

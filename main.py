@@ -14,7 +14,6 @@ SUPER=env("SUPER_ADMIN_USERNAME","SUPER_ADMIN",d="hardesoy3").replace("@","").lo
 SIM=env("FIVESIM_API_URL",d="https://5sim.net/v1").rstrip("/")
 if not SIM.endswith("/v1"):SIM+="/v1"
 SIMK=env("FIVESIM_API_KEY");GLOBE=env("GLOBERBOOST_API_URL",d="https://globerboost.com/api/v2");GLOBEK=env("GLOBERBOOST_API_KEY")
-GEMK=env("GEMINI_API_KEY");GEMM=env("GEMINI_MODEL",d="gemini-3.5-flash-lite")
 SH={"Authorization":f"Bearer {SIMK}","Accept":"application/json"};CACHE={};LOCKS=set();LOW=set();UCACHE={};DBLOCAL=threading.local()
 PIN_C=["usa","england","canada","australia","germany","france","netherlands","spain","italy","india","nigeria","brazil","indonesia","philippines","vietnam","russia","ukraine","poland","turkey","mexico","ghana","kenya","southafrica"]
 PIN_P=["whatsapp","telegram","facebook","instagram","google","signal","gmail","youtube","tiktok","twitter","discord","snapchat","microsoft","apple","amazon","netflix","paypal","binance","uber","linkedin","spotify"]
@@ -54,7 +53,7 @@ def init():
  "CREATE TABLE IF NOT EXISTS payments(ref TEXT PRIMARY KEY,user_id BIGINT,amount BIGINT,status TEXT)",
  "CREATE TABLE IF NOT EXISTS transactions(id SERIAL PRIMARY KEY,user_id BIGINT,amount BIGINT,type TEXT,note TEXT,created_at TEXT)",
  "CREATE TABLE IF NOT EXISTS number_orders(id SERIAL PRIMARY KEY,user_id BIGINT,number_title TEXT,phone TEXT,price BIGINT,status TEXT,external_id TEXT,code TEXT,created_at TEXT)",
- "CREATE TABLE IF NOT EXISTS boost_orders(id SERIAL PRIMARY KEY,user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT)",
+ "CREATE TABLE IF NOT EXISTS boost_orders(id SERIAL PRIMARY KEY,user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT,refunded BOOLEAN DEFAULT FALSE)",
  "CREATE TABLE IF NOT EXISTS log_products(id SERIAL PRIMARY KEY,category TEXT,title TEXT,price BIGINT,vendor_id BIGINT,status TEXT DEFAULT 'active')",
  "CREATE TABLE IF NOT EXISTS log_stock(id SERIAL PRIMARY KEY,product_id INT,details TEXT,status TEXT DEFAULT 'available',buyer_id BIGINT)",
  "CREATE TABLE IF NOT EXISTS vendors(user_id BIGINT PRIMARY KEY,username TEXT,status TEXT,role TEXT DEFAULT 'vendor',full_name TEXT,whatsapp_number TEXT,calling_number TEXT,bank_name TEXT,account_number TEXT,account_name TEXT)",
@@ -65,7 +64,7 @@ def init():
  "settings":"value TEXT","number_prices":"price BIGINT","payments":"user_id BIGINT,amount BIGINT,status TEXT",
  "transactions":"user_id BIGINT,amount BIGINT,type TEXT,note TEXT,created_at TEXT",
  "number_orders":"user_id BIGINT,number_title TEXT,phone TEXT,price BIGINT,status TEXT,external_id TEXT,code TEXT,created_at TEXT",
- "boost_orders":"user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT",
+ "boost_orders":"user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT,refunded BOOLEAN DEFAULT FALSE",
  "log_products":"category TEXT,title TEXT,price BIGINT,vendor_id BIGINT,status TEXT DEFAULT 'active'",
  "log_stock":"product_id INT,details TEXT,status TEXT DEFAULT 'available',buyer_id BIGINT",
  "vendors":"username TEXT,status TEXT,role TEXT DEFAULT 'vendor',full_name TEXT,whatsapp_number TEXT,calling_number TEXT,bank_name TEXT,account_number TEXT,account_name TEXT",
@@ -75,6 +74,13 @@ def init():
  for s in tables:q(s)
  for t,cs in cols.items():
   for c in cs.split(","):q(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c.strip()}")
+ # Recover backend details from old column names
+ try:
+  old_cols=[r[0]for r in q("SELECT column_name FROM information_schema.columns WHERE table_name='log_stock'AND data_type IN('text','character varying')")]
+  for c in old_cols:
+   if c not in("details","status"):
+    q(f'UPDATE log_stock SET details="{c}" WHERE (details IS NULL OR details=\'\' OR details=\'None\') AND "{c}" IS NOT NULL AND "{c}"<>\'\'')
+ except Exception as e:print("DETAILS MIGRATE",repr(e),flush=True)
 def ensure(u,ref=None):
  old=UCACHE.get(u.id)
  if old and old[0]==u.username and time.time()-old[1]<60 and ref is None:return
@@ -182,17 +188,7 @@ def plat_of(s):
  for p in PLAT[:-1]:
   if p.lower()in t:return p
  return"Other"
-def bprice(rate,qty):return max(50,math.ceil(rate/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty))
-def gemini(text,uid):
- fb="I can help you buy foreign numbers, logs and boost services. Please type what you need, for example: I want to buy USA WhatsApp."
- if not GEMK:return fb
- prompt=f"Your name is dLeo Plug from DLEO PLUG SHOP. Never say Gemini or Google. Match user language exactly, Pidgin for Pidgin, English for English. Be brief. Shop sells logs, foreign numbers, boost. Wallet funding by Paystack transfer. Vendors earn 80% after 24hrs. Never invent price. Balance ₦{bal(uid)[0]:,}. User: {text}"
- for _ in range(2):
-  try:
-   r=requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMM}:generateContent",params={"key":GEMK},json={"contents":[{"parts":[{"text":prompt}]}]},timeout=12)
-   print("GEMINI",r.status_code,r.text[:200],flush=True);return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()[:3500]
-  except Exception as e:print("GEMINI ERR",repr(e),flush=True)
- return fb
+def bprice(rate,qty):return max(50,math.ceil(rate/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty)) 
 async def poll_num(ctx,oid,chat=None,mid=None):
  codes=[];last=0
  for _ in range(120):
@@ -224,13 +220,16 @@ async def poll_num(ctx,oid,chat=None,mid=None):
   await ctx.bot.send_message(r[0],f"❌ Order Expired\n\nOrder ID: {r[5]}\n{r[1]}\nNumber: {r[2]}\nStatus: expired\n⏳ Time Left: 00:00\n₦{r[3]:,} refunded.",reply_markup=M(nav("wallet")))
 async def poll_boost(ctx,oid):
  for _ in range(180):
-  await asyncio.sleep(60);r=q("SELECT user_id,title,status,external_id FROM boost_orders WHERE id=%s",(oid,),1)
-  if not r or r[2]in("completed","cancelled","canceled"):return
+  await asyncio.sleep(60);r=q("SELECT user_id,title,status,external_id,price,COALESCE(refunded,FALSE)FROM boost_orders WHERE id=%s",(oid,),1)
+  if not r or r[2]=="completed":return
   try:
    d=await asyncio.to_thread(globe,"status",order=r[3]);s=str(d.get("status","")).lower()if isinstance(d,dict)else""
    if s:q("UPDATE boost_orders SET status=%s WHERE id=%s",(s,oid))
-   if s in("completed","partial","canceled","cancelled"):await ctx.bot.send_message(r[0],f"🚀 Boost Update\nOrder ID: {r[3]}\n{r[1]}\nStatus: {s}");return
-  except:pass
+   if s in("canceled","cancelled")and not r[5]:
+    q("UPDATE boost_orders SET refunded=TRUE WHERE id=%s AND COALESCE(refunded,FALSE)=FALSE",(oid,));credit(r[0],r[4],"Boost canceled refund")
+    await ctx.bot.send_message(r[0],f"🚀 Boost Canceled\nOrder ID: {r[3]}\n{r[1]}\nStatus: canceled\n₦{r[4]:,} refunded to wallet.");return
+   if s in("completed","partial"):await ctx.bot.send_message(r[0],f"🚀 Boost Update\nOrder ID: {r[3]}\n{r[1]}\nStatus: {s}");return
+  except Exception as e:print("POLL BOOST",repr(e),flush=True)
 def verify(ref):
  try:
   r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
@@ -280,8 +279,12 @@ def low_loop():
     if b<.5 and"globe"not in LOW:LOW.add("globe");send(sid,f"⚠️ Low GloberBoost balance: ${b:.2f}")
     elif b>=.5:LOW.discard("globe")
   except Exception as e:print("LOW",repr(e),flush=True)
+   def add_coadmin(uid):
+ row=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=row[0]if row else""
+ q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name)VALUES(%s,%s,'approved','coadmin','','','','','','')ON CONFLICT(user_id)DO UPDATE SET status='approved',role='coadmin',username=COALESCE(NULLIF(vendors.username,''),EXCLUDED.username)",(uid,uname or""))
+ CACHE.pop(f"role:{uid}",None)
 async def start(up,ctx):
- u=up.effective_user;ref=int(ctx.args[0])if ctx.args and ctx.args[0].isdigit()and int(ctx.args[0])!=u.id else None;ensure(u,ref)
+ ctx.user_data.clear();u=up.effective_user;ref=int(ctx.args[0])if ctx.args and ctx.args[0].isdigit()and int(ctx.args[0])!=u.id else None;ensure(u,ref)
  if flags(u.id)[0]:await up.message.reply_text("🚫 You have been banned.");return
  await show_home(up.message,u)
 async def show_countries(m,ctx,page=0,search=""):
@@ -319,7 +322,7 @@ async def show_opts(m,ctx,uid,country,product):
 async def admin_home(qq):
  await qq.edit_message_text("Admin Dashboard 👑",reply_markup=M([
  [B("Manage Users 👥",callback_data="m_users:0"),B("Manage Admins 🛡️",callback_data="m_admins:0")],
- [B("Manage Vendors 🏪",callback_data="m_vendors:0"),B("Old Logs 🪵",callback_data="old_logs:0")],
+ [B("Manage Vendors 🏪",callback_data="m_vendors:0"),B("Pending Payouts 💸",callback_data="payouts:0")],
  [B("Bulk Price 📝",callback_data="a_bulk_price"),B("Bulk Balance 💰",callback_data="a_bulk_bal")],
  [B("Set Rates 💲",callback_data="a_rates"),B("Stats 📊",callback_data="a_stats")],
  [B("Sales History 🧾",callback_data="a_sales"),B("Add Log 🪵",callback_data="a_add_log")],
@@ -345,8 +348,9 @@ async def cb(up,ctx):
  qq=up.callback_query;u=qq.from_user;d=qq.data
  banned,restricted=flags(u.id)if u.id in UCACHE else(False,False)
  if banned and not is_super(u):await ans(qq,"🚫 Banned",True);return
- if restricted and d.startswith(("buynum:","buylog:","bconfirm")):await ans(qq,"🚫 Restricted from buying",True);return
+ if restricted and d.startswith(("buynum:","confirmbuy:","bconfirm")):await ans(qq,"🚫 Restricted from buying",True);return
  await ans(qq);ensure(u)
+ if d in("home","admin","vendor","wallet","boost")or d.startswith(("logs:","numbers:","m_users:","m_admins:","m_vendors:")):ctx.user_data.pop("await",None)
  if d=="home":await show_home(qq,u)
  elif d=="profile":b,s=bal(u.id);await qq.edit_message_text(f"Profile 👤\n\nUSER ID: {u.id}\nUsername: @{u.username}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M(nav(None)))
  elif d=="refer":c=q("SELECT COUNT(*)FROM users WHERE ref_by=%s",(u.id,),1)[0];await qq.edit_message_text(f"Refer & Earn 🎁\n\nhttps://t.me/dLeoShopBot?start={u.id}\n\nReferrals: {c}\nEarn ₦100 when referral first funds.",reply_markup=M(nav(None)))
@@ -355,6 +359,14 @@ async def cb(up,ctx):
   pid=int(d.split(":")[1]);r=q("SELECT owner_id,amount,status FROM payouts WHERE id=%s",(pid,),1)
   if not r or r[2]=="paid":await qq.message.reply_text("Already paid");return
   q("UPDATE payouts SET status='paid'WHERE id=%s",(pid,));await qq.edit_message_text(f"✅ Payout Paid\nPayout ID: {pid}\nAmount: ₦{r[1]:,}");send(r[0],f"✅ Payment Done\nPayout ID: {pid}\nAmount: ₦{r[1]:,}")
+ elif d.startswith("payouts:"):
+  if not is_super(u):await qq.message.reply_text("Only super admin");return
+  page=int(d.split(":")[1]);rows=q("SELECT id,owner_id,role,sale_price,percent,amount,status,due_at FROM payouts WHERE status!='paid'ORDER BY id DESC")
+  per=8;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
+  lines=[f"Payout ID: {a}\nOwner: {o} ({r})\nSale: ₦{s:,} Earning ({p}%): ₦{amt:,}\nStatus: {st}\nDue: {due}"for a,o,r,s,p,amt,st,due in chunk]
+  kb=[[B(f"Mark Payout {a} Paid ✅",callback_data=f"paid:{a}")]for a,*_ in chunk if _[-2]=="ready_to_pay"]
+  kb+=nav("admin",page,total,"payouts")
+  await qq.edit_message_text("Pending Payouts 💸\n\n"+"\n\n".join(lines or["No pending payout."]),reply_markup=M(kb))
  elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")]]+nav(None)))
  elif d=="add_funds":ctx.user_data["await"]="fund";await qq.edit_message_text("💰 Send amount to fund. Minimum ₦100.",reply_markup=M(nav("wallet")))
  elif d.startswith("checkpay:"):
@@ -367,11 +379,11 @@ async def cb(up,ctx):
  elif d.startswith("products:"):await show_products(qq,ctx,ctx.user_data.get("country","usa"),int(d.split(":")[1]))
  elif d=="search_product":ctx.user_data["await"]="search_product";await qq.edit_message_text("Search 🔍\nSend platform name:",reply_markup=M(nav("numbers:0")))
  elif d.startswith("product:"):await show_opts(qq,ctx,u.id,ctx.user_data.get("country","usa"),ctx.user_data["products"][int(d.split(":")[1])])
- elif d.startswith("buynum:"):
-  _,country,product,idx,price=d.split(":");idx,price=int(idx),int(price)
-  if u.id in LOCKS:await qq.message.reply_text("Please wait");return
+   elif d.startswith("buynum:"):
+  _,country,product,idx,price=d.split(":");idx,price=int(idx),int(price);key=f"num:{u.id}"
+  if key in LOCKS:await qq.message.reply_text("Please wait");return
   if bal(u.id)[0]<price:await qq.edit_message_text(f"❌ Insufficient balance.\nPrice: ₦{price:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("numbers:0")));return
-  LOCKS.add(u.id)
+  LOCKS.add(key)
   try:
    await qq.edit_message_text("⏳ Buying number...",reply_markup=M(nav("numbers:0")))
    ops=ctx.user_data.get("ops")or[];op=ops[idx]if idx<len(ops)else"any"
@@ -385,7 +397,7 @@ async def cb(up,ctx):
    oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at)VALUES(%s,%s,%s,%s,'active',%s,%s)RETURNING id",(u.id,f"{label(country)} {label(product)}",res["phone"],price,sid,created),1)[0]
    await qq.edit_message_text(f"✅ Number Purchased\n\nOrder ID: {sid}\n{label(country)} {label(product)}\nNumber: {res['phone']}\nPrice: ₦{price:,}\nStatus: active\n⏳ Expires In: {left(created)}\nCode(s): waiting",reply_markup=M([[B("My Numbers 📞",callback_data="my_numbers")]]+nav("numbers:0")))
    asyncio.create_task(poll_num(ctx,oid,qq.message.chat.id,qq.message.message_id));await notify(ctx,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {u.id}")
-  finally:LOCKS.discard(u.id)
+  finally:LOCKS.discard(key)
  elif d=="my_numbers":
   rows=q("SELECT external_id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 15",(u.id,))
   lines=[f"Order ID: {a}\n{b} {c} ₦{p:,}\nStatus: {s}\n⏳ Time Left: {left(t)if s=='active'else'00:00'}\nCode(s): {code or'waiting'}"for a,b,c,p,s,code,t in rows]
@@ -401,10 +413,10 @@ async def cb(up,ctx):
   s=ctx.user_data["bsvcs"][int(d.split(":")[1])];ctx.user_data.update(bsvc=s);ctx.user_data["await"]="bqty"
   await qq.edit_message_text(f"🚀 {s['name']}\nPrice per 1,000: ₦{bprice(s['rate'],1000):,}\nMin: {s['min']:,} Max: {s['max']:,}\nSend quantity:",reply_markup=M(nav("boost")))
  elif d=="bconfirm":
-  s,qty,link=ctx.user_data["bsvc"],ctx.user_data["bqty"],ctx.user_data["blink"];price=bprice(s["rate"],qty)
+  s,qty,link=ctx.user_data["bsvc"],ctx.user_data["bqty"],ctx.user_data["blink"];price=bprice(s["rate"],qty);key=f"boost:{u.id}"
   if bal(u.id)[0]<price:await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("boost")));return
-  if u.id in LOCKS:await qq.message.reply_text("Please wait");return
-  LOCKS.add(u.id)
+  if key in LOCKS:await qq.message.reply_text("Please wait");return
+  LOCKS.add(key)
   try:
    await qq.edit_message_text("⏳ Placing boost order...")
    res=await asyncio.to_thread(globe,"add",service=s["id"],link=link,quantity=qty)
@@ -413,13 +425,13 @@ async def cb(up,ctx):
    oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at)VALUES(%s,%s,%s,%s,%s,%s,%s)RETURNING id",(u.id,s["name"],link,price,qty,sid,now()),1)[0]
    await qq.edit_message_text(f"✅ Boost Order Placed\n\nOrder ID: {sid}\n{s['name']}\n{link}\nQuantity: {qty:,}\nPrice: ₦{price:,}\nStatus: pending",reply_markup=M([[B("My Boost 🚀",callback_data="my_boosts")]]+nav("boost")))
    asyncio.create_task(poll_boost(ctx,oid));await notify(ctx,f"🚀 BOOST SALE\nOrder ID: {sid}\n{s['name']} x{qty} ₦{price:,} Buyer {u.id}")
-  finally:LOCKS.discard(u.id)
+  finally:LOCKS.discard(key)
  elif d=="my_boosts":
   rows=q("SELECT external_id,title,qty,price,status FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 15",(u.id,))
   await qq.edit_message_text("🚀 My Boost\n\n"+"\n\n".join([f"Order ID: {a}\n{b[:40]} x{c:,} ₦{p:,}\nStatus: {s}"for a,b,c,p,s in rows]or["No boost orders yet."]),reply_markup=M(nav("wallet")))
  elif d.startswith("logs"):
   page=int(d.split(":")[1])if":"in d else 0
-  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
+  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
   rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
   if search:rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
@@ -428,26 +440,37 @@ async def cb(up,ctx):
   await qq.edit_message_text(f"Buy Logs🪵\nChoose one:\nPage {page+1}/{total}",reply_markup=M(kb))
  elif d=="search_log":ctx.user_data["await"]="search_log";await qq.edit_message_text("Search 🔍\nSend log name:",reply_markup=M(nav("logs:0")))
  elif d.startswith("buylog:"):
-  pid=int(d.split(":")[1]);r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
-  stock=q("SELECT id,details FROM log_stock WHERE product_id=%s AND status='available'ORDER BY id LIMIT 1",(pid,),1)
-  if not r or not stock or not r[3]or r[4]!="active"or r[5]!="active":await qq.message.reply_text("Out of stock or paused");return
-  if bal(u.id)[0]<r[2]:await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("logs:0")));return
-  debit(u.id,r[2],"Log "+str(r[1]));q("UPDATE log_stock SET status='sold',buyer_id=%s WHERE id=%s AND status='available'",(u.id,stock[0]))
-  await qq.edit_message_text(f"✅ Log Purchased\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\n\nDetails:\n{stock[1]}",reply_markup=M(nav("logs:0")))
-  owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
-  if owner and owner[0]and owner[0].lower()==SUPER:await notify(ctx,f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{u.username} ({u.id})")
-  else:
-   v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
-   details=f"Log: {r[0]} | {r[1]}\nBuyer: @{u.username} ({u.id})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
-   pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
-   name="Co-Admin"if rl=="coadmin"else"Vendor";extra=f"\nMaintenance (10%): ₦{r[2]-amt:,}"if rl=="coadmin"else""
-   txt=f"🪵 {name} Log Sale\n\nPayout ID: {pid2}\n{details}\nSale Price: ₦{r[2]:,}\n{name} Earning ({pct}%): ₦{amt:,}{extra}\n⏰ 24hrs countdown started."
-   send(r[3],txt);await notify(ctx,txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
+  pid=int(d.split(":")[1]);r=q("SELECT category,title,price FROM log_products WHERE id=%s AND vendor_id IS NOT NULL",(pid,),1)
+  if not r:await qq.message.reply_text("Log not available");return
+  await qq.edit_message_text(f"🪵 Confirm Buy\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("Confirm Buy ✅",callback_data=f"confirmbuy:{pid}")],[B("Cancel ❌",callback_data="logs:0")]]))
+ elif d.startswith("confirmbuy:"):
+  pid=int(d.split(":")[1]);key=f"log:{u.id}:{pid}"
+  if key in LOCKS:await qq.message.reply_text("Please wait");return
+  LOCKS.add(key)
+  try:
+   r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
+   if not r or not r[3]or r[4]!="active"or r[5]!="active":await qq.edit_message_text("❌ Log not available.",reply_markup=M(nav("logs:0")));return
+   if bal(u.id)[0]<r[2]:await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("logs:0")));return
+   stock=q("UPDATE log_stock SET status='sold',buyer_id=%s WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available'AND details IS NOT NULL AND details<>'' AND details<>'None'ORDER BY id LIMIT 1)RETURNING id,details",(u.id,pid),1)
+   if not stock:await qq.edit_message_text("❌ Out of stock.",reply_markup=M(nav("logs:0")));return
+   if not debit(u.id,r[2],"Log "+str(r[1])):
+    q("UPDATE log_stock SET status='available',buyer_id=NULL WHERE id=%s",(stock[0],));await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M(nav("logs:0")));return
+   await qq.edit_message_text(f"✅ Log Purchased\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\n\nDetails:\n{stock[1]}",reply_markup=M(nav("logs:0")))
+   owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
+   if owner and owner[0]and owner[0].lower()==SUPER:await notify(ctx,f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{u.username} ({u.id})")
+   else:
+    v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
+    details=f"Log: {r[0]} | {r[1]}\nBuyer: @{u.username} ({u.id})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
+    pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
+    name="Co-Admin"if rl=="coadmin"else"Vendor";extra=f"\nMaintenance (10%): ₦{r[2]-amt:,}"if rl=="coadmin"else""
+    txt=f"🪵 {name} Log Sale\n\nPayout ID: {pid2}\n{details}\nSale Price: ₦{r[2]:,}\n{name} Earning ({pct}%): ₦{amt:,}{extra}\n⏰ 24hrs countdown started."
+    send(r[3],txt);await notify(ctx,txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
+  finally:LOCKS.discard(key)
  elif d=="vendor":
   v=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1)
   if can(u):
    rl=role(u);title={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"super":100,"coadmin":90,"vendor":80}[rl]
-   await qq.edit_message_text(f"{title}\nYou earn {pct}% after 24hrs countdown.\nOnly your own logs.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add"),B("My Logs 📋",callback_data="v_my_logs:0")],[B("My Categories 🗂️",callback_data="v_categories:0"),B("My Stats 📊",callback_data="v_stats")],[B("Sales History 🧾",callback_data="v_earnings"),B("Edit Details 🏦",callback_data="v_edit")]]+nav(None)))
+      await qq.edit_message_text(f"{title}\nYou earn {pct}% after 24hrs countdown.\nOnly your own logs.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add"),B("My Logs 📋",callback_data="v_my_logs:0")],[B("My Categories 🗂️",callback_data="v_categories:0"),B("My Stats 📊",callback_data="v_stats")],[B("Sales History 🧾",callback_data="v_earnings"),B("Edit Details 🏦",callback_data="v_edit")]]+nav(None)))
   elif v:await qq.edit_message_text("⏳ Vendor application pending.",reply_markup=M(nav(None)))
   else:await qq.edit_message_text("Become a vendor 🏪\nSell logs and earn 80% after 24hrs.",reply_markup=M([[B("Apply ✅",callback_data="v_apply")]]+nav(None)))
  elif d=="v_apply":ctx.user_data.update(apply={});ctx.user_data["await"]="v_name";await qq.edit_message_text("🏪 Vendor Application\n\nSend your name:",reply_markup=M(nav("vendor")))
@@ -475,7 +498,7 @@ async def cb(up,ctx):
  elif d.startswith("v_remb:"):
   _,pid,page=d.split(":");pid,page=int(pid),int(page);rows=q("SELECT s.id,s.details FROM log_stock s JOIN log_products p ON p.id=s.product_id WHERE s.product_id=%s AND p.vendor_id=%s AND s.status='available'ORDER BY s.id",(pid,u.id))
   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-  kb=[[B(f"Remove #{sid}: {det[:30]}",callback_data=f"v_delb:{sid}:{pid}")]for sid,det in rows[page*per:(page+1)*per]];kb+=nav(f"v_product:{pid}",page,total,f"v_remb:{pid}")
+  kb=[[B(f"Remove #{sid}: {str(det)[:30]}",callback_data=f"v_delb:{sid}:{pid}")]for sid,det in rows[page*per:(page+1)*per]];kb+=nav(f"v_product:{pid}",page,total,f"v_remb:{pid}")
   await qq.edit_message_text(f"➖ Tap backend to remove:\nPage {page+1}/{total}",reply_markup=M(kb))
  elif d.startswith("v_delb:"):
   _,sid,pid=d.split(":");q("DELETE FROM log_stock WHERE id=%s AND product_id IN(SELECT id FROM log_products WHERE vendor_id=%s)",(int(sid),u.id));await qq.edit_message_text("✅ Backend removed.",reply_markup=M(nav(f"v_remb:{pid}:0")))
@@ -509,22 +532,13 @@ async def cb(up,ctx):
  elif d=="admin":
   if not is_super(u):await qq.message.reply_text("Only super admin");return
   await admin_home(qq)
- elif d.startswith("old_logs:"):
-  if not is_super(u):await qq.message.reply_text("Only super admin");return
-  page=int(d.split(":")[1]);rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'WHERE p.vendor_id IS NULL GROUP BY p.id ORDER BY p.id DESC")
-  per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-  kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({n})",callback_data=f"old_log:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]];kb+=nav("admin",page,total,"old_logs")
-  await qq.edit_message_text(f"🪵 Old Logs\nOwner empty, no show for Buy Logs until you assign owner.\nPage {page+1}/{total}",reply_markup=M(kb))
- elif d.startswith("old_log:"):
-  pid=int(d.split(":")[1]);ctx.user_data.update(pid=pid);ctx.user_data["await"]="assign_old"
-  await qq.edit_message_text("Send owner USER ID for this old log.\nVendor ID, co-admin ID, or your own ID:",reply_markup=M(nav("old_logs:0")))
  elif d.startswith(("m_users:","m_admins:","m_vendors:")):
   if not is_super(u):await qq.message.reply_text("Only super admin");return
   await manage_list(qq,ctx,d.split(":")[0][2:],int(d.split(":")[1]))
  elif d in("search_user","search_admin","search_vendor"):ctx.user_data["await"]=d;await qq.edit_message_text("Search 🔍\nSend ID or username:",reply_markup=M(nav("admin")))
  elif d.startswith("m_user:"):
   uid=int(d.split(":")[1]);r=q("SELECT username,balance,spent,COALESCE(banned,FALSE),COALESCE(restricted,FALSE)FROM users WHERE user_id=%s",(uid,),1)
-  await qq.edit_message_text(f"👥 User\nUSER ID: {uid}\nUsername: @{r[0]}\nTOTAL SPENT: ₦{r[2]or 0:,}\nTOTAL BALANCE: ₦{r[1]or 0:,}\nBanned: {r[3]}\nRestricted: {r[4]}",reply_markup=M([[B("Add Balance ➕",callback_data=f"m_bal:{uid}"),B("Remove Balance ➖",callback_data=f"m_balneg:{uid}")],[B("Unban ✅"if r[3]else"Ban 🚫",callback_data=f"m_ban:{uid}"),B("Unrestrict ✅"if r[4]else"Restrict 🚫",callback_data=f"m_restrict:{uid}")]]+nav("m_users:0")))
+    await qq.edit_message_text(f"👥 User\nUSER ID: {uid}\nUsername: @{r[0]}\nTOTAL SPENT: ₦{r[2]or 0:,}\nTOTAL BALANCE: ₦{r[1]or 0:,}\nBanned: {r[3]}\nRestricted: {r[4]}",reply_markup=M([[B("Add Balance ➕",callback_data=f"m_bal:{uid}"),B("Remove Balance ➖",callback_data=f"m_balneg:{uid}")],[B("Unban ✅"if r[3]else"Ban 🚫",callback_data=f"m_ban:{uid}"),B("Unrestrict ✅"if r[4]else"Restrict 🚫",callback_data=f"m_restrict:{uid}")]]+nav("m_users:0")))
  elif d.startswith("m_bal"):
   neg=d.startswith("m_balneg");uid=int(d.split(":")[1]);ctx.user_data.update(target=uid);ctx.user_data["await"]="m_balneg"if neg else"m_bal";await qq.edit_message_text("Send amount:",reply_markup=M(nav(f"m_user:{uid}")))
  elif d.startswith("m_ban:"):uid=int(d.split(":")[1]);q("UPDATE users SET banned=NOT COALESCE(banned,FALSE)WHERE user_id=%s",(uid,));CACHE.pop(f"flags:{uid}",None);await qq.edit_message_text("✅ Ban updated.",reply_markup=M(nav("admin")))
@@ -548,16 +562,20 @@ async def cb(up,ctx):
  elif d=="a_bulk_price":ctx.user_data["await"]="a_bulk_price";await qq.edit_message_text("📝 Bulk Price one per line:\nUsa | WhatsApp | server 1 | 3400\nUk | Signal | server 1 | 1027\nSend 0 clear all.",reply_markup=M(nav("admin")))
  elif d=="a_bulk_bal":ctx.user_data["await"]="a_bulk_bal";await qq.edit_message_text("💰 Bulk Balance:\n123456789 | 5000",reply_markup=M(nav("admin")))
  elif d=="a_rates":ctx.user_data["await"]="a_rates";await qq.edit_message_text(f"💲 Set Rates:\nFIVESIM_RATE {setting('FIVESIM_RATE'):g}\nFIVESIM_PROFIT {setting('FIVESIM_PROFIT'):g}\nGLOBERBOOST_RATE {setting('GLOBERBOOST_RATE'):g}\nGLOBERBOOST_PROFIT {setting('GLOBERBOOST_PROFIT'):g}",reply_markup=M(nav("admin")))
- elif d=="a_stats":await qq.edit_message_text(f"📊 Stats\nUsers: {q('SELECT COUNT(*)FROM users',one=1)[0]}\nNumbers: {q('SELECT COUNT(*)FROM number_orders',one=1)[0]}\nBoost: {q('SELECT COUNT(*)FROM boost_orders',one=1)[0]}\nLog stock: {q('SELECT COUNT(*)FROM log_stock WHERE status=%s',('available',),1)[0]}\nOld Logs: {q('SELECT COUNT(*)FROM log_products WHERE vendor_id IS NULL',one=1)[0]}",reply_markup=M(nav("admin")))
+ elif d=="a_stats":await qq.edit_message_text(f"📊 Stats\nUsers: {q('SELECT COUNT(*)FROM users',one=1)[0]}\nNumbers: {q('SELECT COUNT(*)FROM number_orders',one=1)[0]}\nBoost: {q('SELECT COUNT(*)FROM boost_orders',one=1)[0]}\nLog stock: {q('SELECT COUNT(*)FROM log_stock WHERE status=%s',('available',),1)[0]}",reply_markup=M(nav("admin")))
  elif d=="a_add_log":ctx.user_data["await"]="v_add";await qq.edit_message_text("Send log like this:\n\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2",reply_markup=M(nav("admin")))
  elif d=="a_broadcast":ctx.user_data["await"]="a_broadcast";await qq.edit_message_text("📢 Send broadcast:",reply_markup=M(nav("admin")))
 async def approve_cmd(up,ctx):
  if is_super(up.effective_user)and ctx.args and ctx.args[0].isdigit():uid=int(ctx.args[0]);q("UPDATE vendors SET status='approved',role='vendor'WHERE user_id=%s",(uid,));CACHE.pop(f"role:{uid}",None);await ctx.bot.send_message(uid,"✅ Vendor approved.");await up.message.reply_text("✅ Vendor approved.")
 async def coadmin_cmd(up,ctx):
- if is_super(up.effective_user)and ctx.args and ctx.args[0].isdigit():uid=int(ctx.args[0]);q("INSERT INTO vendors(user_id,status,role)VALUES(%s,'approved','coadmin')ON CONFLICT(user_id)DO UPDATE SET status='approved',role='coadmin'",(uid,));CACHE.pop(f"role:{uid}",None);await ctx.bot.send_message(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.")
+ if is_super(up.effective_user)and ctx.args and ctx.args[0].isdigit():
+  uid=int(ctx.args[0])
+  try:add_coadmin(uid);await ctx.bot.send_message(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.")
+  except Exception as e:print("COADMIN",repr(e),flush=True);await up.message.reply_text(f"❌ Co-admin failed: {e}")
 async def msg(up,ctx):
  u=up.effective_user;ensure(u);text=(up.message.text or"").strip()
  if flags(u.id)[0]and not is_super(u):await up.message.reply_text("🚫 Banned.");return
+ if text.lower()in("hi","hello","hey","cancel","/cancel"):ctx.user_data.pop("await",None)
  if is_super(u)and up.message.reply_to_message:
   r=q("SELECT user_id FROM support_map WHERE admin_msg_id=%s",(up.message.reply_to_message.message_id,),1)
   if r:await ctx.bot.send_message(r[0],f"Support 🎧 Reply\n\n{text}");await up.message.reply_text("✅ Reply sent.");return
@@ -567,11 +585,6 @@ async def msg(up,ctx):
   if sid:send(sid,f"🏦 Co-Admin Bank\nPayout ID: {pend[0]}\n{pend[1]}\nEarning: ₦{pend[2]:,}\nCo-Admin: @{u.username} ({u.id})\n{text}",{"inline_keyboard":[[{"text":"Mark as Paid ✅","callback_data":f"paid:{pend[0]}"}]]})
   await up.message.reply_text("✅ Bank details sent to super admin.");return
  aw=ctx.user_data.pop("await",None)
- if aw=="assign_old"and is_super(u):
-  if not text.isdigit():await up.message.reply_text("❌ Send USER ID number only.");return
-  uid=int(text);pid=ctx.user_data.pop("pid",None);q("UPDATE log_products SET vendor_id=%s WHERE id=%s AND vendor_id IS NULL",(uid,pid))
-  send(uid,"🪵 Admin don assign old log give you. E don show for your My Logs.")
-  await up.message.reply_text("✅ Old log owner assigned. E go show for Buy Logs now, payout go correct.",reply_markup=M(nav("old_logs:0")));return
  if aw=="search_country":await show_countries(up.message,ctx,0,text);return
  if aw=="search_product":await show_products(up.message,ctx,ctx.user_data.get("country","usa"),0,text);return
  if aw=="search_log":ctx.user_data["log_search"]=text;await up.message.reply_text("Search 🔍 ready:",reply_markup=M([[B("Buy Logs🪵",callback_data="logs:0")]]+nav(None)));return
@@ -585,8 +598,11 @@ async def msg(up,ctx):
  if aw in("m_bal","m_balneg")and is_super(u):
   uid=ctx.user_data.pop("target",None);amt=int(re.sub(r"[^0-9]","",text)or 0);amt=-amt if aw=="m_balneg"else amt;credit(uid,amt,"Admin balance");send(uid,f"Wallet💰 Admin updated balance by ₦{amt:,}. New: ₦{bal(uid)[0]:,}");await up.message.reply_text("✅ Balance updated.",reply_markup=M(nav(f"m_user:{uid}")));return
  if aw=="m_add_admin"and is_super(u):
-  if text.isdigit():uid=int(text);q("INSERT INTO vendors(user_id,status,role)VALUES(%s,'approved','coadmin')ON CONFLICT(user_id)DO UPDATE SET status='approved',role='coadmin'",(uid,));CACHE.pop(f"role:{uid}",None);send(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.",reply_markup=M(nav("m_admins:0")))
-  else:await up.message.reply_text("❌ USER ID only.")
+  if text.isdigit():
+   uid=int(text)
+      try:add_coadmin(uid);send(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.",reply_markup=M(nav("m_admins:0")))
+   except Exception as e:print("COADMIN",repr(e),flush=True);await up.message.reply_text(f"❌ Co-admin failed: {e}",reply_markup=M(nav("admin")))
+  else:await up.message.reply_text("❌ USER ID only. Waiting cancelled.",reply_markup=M(nav("admin")))
   return
  steps={"v_name":("full_name","v_wa","Send your WhatsApp number:"),"e_name":("full_name","e_wa","Send your WhatsApp number:"),
  "v_wa":("whatsapp_number","v_call","Send your calling number:"),"e_wa":("whatsapp_number","e_call","Send your calling number:"),
@@ -603,7 +619,7 @@ async def msg(up,ctx):
  if aw=="v_addb":
   pid=ctx.user_data.pop("pid",None)
   if not q("SELECT 1 FROM log_products WHERE id=%s AND vendor_id=%s",(pid,u.id),1):await up.message.reply_text("❌ Not your log.");return
-  lines=[x.strip()for x in text.splitlines()if x.strip()]
+  lines=[x.strip()for x in text.splitlines()if x.strip()and x.strip()!="None"]
   for line in lines:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
   await up.message.reply_text(f"✅ {len(lines)} backend added.",reply_markup=home_kb(u));return
  if aw=="v_add":
@@ -611,10 +627,11 @@ async def msg(up,ctx):
   if len(lines)<2:await up.message.reply_text("❌ Send:\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2");return
   parts=[x.strip()for x in lines[0].split("|")]
   if len(parts)!=3:await up.message.reply_text("❌ First line: Category | Title | Price Per Log");return
-  cat,title,price=parts;price=int(re.sub(r"[^0-9]","",price)or 0)
+  cat,title,price=parts;price=int(re.sub(r"[^0-9]","",price)or 0);backends=[x for x in lines[1:]if x!="None"]
+  if not backends:await up.message.reply_text("❌ Backend empty.");return
   pid=q("INSERT INTO log_products(category,title,price,vendor_id,status)VALUES(%s,%s,%s,%s,'active')RETURNING id",(cat,title,price,u.id),1)[0]
-  for line in lines[1:]:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
-  await up.message.reply_text(f"✅ Log added.\n{cat} | {title} | ₦{price:,}\nBackend: {len(lines)-1}",reply_markup=home_kb(u));return
+  for line in backends:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
+  await up.message.reply_text(f"✅ Log added.\n{cat} | {title} | ₦{price:,}\nBackend: {len(backends)}",reply_markup=home_kb(u));return
  if aw=="fund":
   amt=int(re.sub(r"[^0-9]","",text)or 0)
   if amt<100:await up.message.reply_text("❌ Minimum ₦100.");return
@@ -624,10 +641,12 @@ async def msg(up,ctx):
   else:await up.message.reply_text("❌ Payment could not start.")
   return
  if aw=="bqty":
-  qty=int(re.sub(r"[^0-9]","",text)or 0);s=ctx.user_data["bsvc"]
+  qty=int(re.sub(r"[^0-9]","",text)or 0);s=ctx.user_data.get("bsvc")
+  if not s:await up.message.reply_text("❌ Boost session expired. Start again.",reply_markup=home_kb(u));return
   if qty<s["min"]or qty>s["max"]:ctx.user_data["await"]="bqty";await up.message.reply_text(f"❌ Quantity {s['min']:,}-{s['max']:,}. Send again:");return
   ctx.user_data.update(bqty=qty);ctx.user_data["await"]="blink";await up.message.reply_text(f"Quantity: {qty:,}\nPrice: ₦{bprice(s['rate'],qty):,}\nSend link:");return
  if aw=="blink":
+  if not ctx.user_data.get("bsvc"):await up.message.reply_text("❌ Boost session expired. Start again.",reply_markup=home_kb(u));return
   ctx.user_data["blink"]=text;s,qty=ctx.user_data["bsvc"],ctx.user_data["bqty"]
   await up.message.reply_text(f"🚀 Confirm Boost\n{s['name']}\n{text}\nQuantity: {qty:,}\nPrice: ₦{bprice(s['rate'],qty):,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("Confirm ✅",callback_data="bconfirm")],[B("Cancel ❌",callback_data="boost")]]));return
  if aw=="support":
@@ -671,7 +690,12 @@ async def msg(up,ctx):
  if" boost "in low:
   kb=[[B(p,callback_data=f"boostplat:{p}")for p in PLAT[i:i+2]]for i in range(0,len(PLAT),2)];await up.message.reply_text("Boost Accounts 🚀",reply_markup=M(kb+nav(None)));return
  if" log "in low or" logs "in low:await up.message.reply_text("Buy Logs🪵",reply_markup=M([[B("Buy Logs🪵",callback_data="logs:0")]]+nav(None)));return
- await up.message.reply_text(await asyncio.to_thread(gemini,text,u.id),reply_markup=home_kb(u))
+ await up.message.reply_text("I can help you buy foreign numbers, logs and boost services. Please type what you need, for example: I want to buy USA WhatsApp.",reply_markup=home_kb(u))
+async def err(up,ctx):
+ print("BOT ERROR",repr(ctx.error),flush=True)
+ try:
+  if up and up.effective_message:await up.effective_message.reply_text("❌ Something went wrong. Press Home 🏠 and try again.")
+ except:pass
 web=Flask(__name__)
 @web.route("/")
 def home_page():return"DLEO PLUG Bot is running"
@@ -692,6 +716,6 @@ def main():
  threading.Thread(target=countries,daemon=True).start();threading.Thread(target=services,daemon=True).start()
  app=Application.builder().token(TOKEN).concurrent_updates(True).build()
  app.add_handler(CommandHandler("start",start));app.add_handler(CommandHandler("approve_vendor",approve_cmd));app.add_handler(CommandHandler("add_coadmin",coadmin_cmd))
- app.add_handler(CallbackQueryHandler(cb));app.add_handler(MessageHandler(filters.TEXT&~filters.COMMAND,msg))
+ app.add_handler(CallbackQueryHandler(cb));app.add_handler(MessageHandler(filters.TEXT&~filters.COMMAND,msg));app.add_error_handler(err)
  print("BOT STARTED",flush=True);app.run_polling(drop_pending_updates=True)
 if __name__=="__main__":main()

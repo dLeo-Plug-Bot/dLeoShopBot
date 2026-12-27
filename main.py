@@ -600,7 +600,7 @@ async def msg(up,ctx):
  if aw=="m_add_admin"and is_super(u):
   if text.isdigit():
    uid=int(text)
-      try:add_coadmin(uid);send(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.",reply_markup=M(nav("m_admins:0")))
+   try:add_coadmin(uid);send(uid,"✅ You are now co-admin, 90% after 24hrs.");await up.message.reply_text("✅ Co-admin added.",reply_markup=M(nav("m_admins:0")))
    except Exception as e:print("COADMIN",repr(e),flush=True);await up.message.reply_text(f"❌ Co-admin failed: {e}",reply_markup=M(nav("admin")))
   else:await up.message.reply_text("❌ USER ID only. Waiting cancelled.",reply_markup=M(nav("admin")))
   return

@@ -279,7 +279,7 @@ def low_loop():
     if b<.5 and"globe"not in LOW:LOW.add("globe");send(sid,f"⚠️ Low GloberBoost balance: ${b:.2f}")
     elif b>=.5:LOW.discard("globe")
   except Exception as e:print("LOW",repr(e),flush=True)
-   def add_coadmin(uid):
+def add_coadmin(uid):
  row=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=row[0]if row else""
  q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name)VALUES(%s,%s,'approved','coadmin','','','','','','')ON CONFLICT(user_id)DO UPDATE SET status='approved',role='coadmin',username=COALESCE(NULLIF(vendors.username,''),EXCLUDED.username)",(uid,uname or""))
  CACHE.pop(f"role:{uid}",None)

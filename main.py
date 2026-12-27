@@ -470,7 +470,7 @@ async def cb(up,ctx):
   v=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1)
   if can(u):
    rl=role(u);title={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"super":100,"coadmin":90,"vendor":80}[rl]
-      await qq.edit_message_text(f"{title}\nYou earn {pct}% after 24hrs countdown.\nOnly your own logs.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add"),B("My Logs 📋",callback_data="v_my_logs:0")],[B("My Categories 🗂️",callback_data="v_categories:0"),B("My Stats 📊",callback_data="v_stats")],[B("Sales History 🧾",callback_data="v_earnings"),B("Edit Details 🏦",callback_data="v_edit")]]+nav(None)))
+  await qq.edit_message_text(f"{title}\nYou earn {pct}% after 24hrs countdown.\nOnly your own logs.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add"),B("My Logs 📋",callback_data="v_my_logs:0")],[B("My Categories 🗂️",callback_data="v_categories:0"),B("My Stats 📊",callback_data="v_stats")],[B("Sales History 🧾",callback_data="v_earnings"),B("Edit Details 🏦",callback_data="v_edit")]]+nav(None)))
   elif v:await qq.edit_message_text("⏳ Vendor application pending.",reply_markup=M(nav(None)))
   else:await qq.edit_message_text("Become a vendor 🏪\nSell logs and earn 80% after 24hrs.",reply_markup=M([[B("Apply ✅",callback_data="v_apply")]]+nav(None)))
  elif d=="v_apply":ctx.user_data.update(apply={});ctx.user_data["await"]="v_name";await qq.edit_message_text("🏪 Vendor Application\n\nSend your name:",reply_markup=M(nav("vendor")))

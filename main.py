@@ -638,8 +638,8 @@ async def msg(up,ctx):
   amt=int(re.sub(r"[^0-9]","",text)or 0)
   if amt<100:await up.message.reply_text("❌ Minimum ₦100.");return
   ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status)VALUES(%s,%s,%s,'pending')",(ref,u.id,amt))
-  r=await asyncio.to_thread(requests.post,"https://api.paystack.co/transaction/initialize",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{u.id}@dleoshop.com","amount":amt*100,"reference":ref,"channels":["bank_transfer"]},timeout=20);res=r.json()
-  if res.get("status"):await up.message.reply_text(f"💰 Fund ₦{amt:,}",reply_markup=M([[B("Pay by Transfer 🏦",url=res["data"]["authorization_url"])],[B("Check Payment ✅",callback_data=f"checkpay:{ref}")]]+nav("wallet")))
+        r=await asyncio.to_thread(requests.post,"https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAYSTACK}"},json={"email":f"user{uid}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{}},timeout=20);res=r.json();d=res.get("data") or {}
+        if res.get("status") and d.get("account_number"):await up.message.reply_text(f"🏦 *Fund ₦{amt:,}*\n\nBank: *{(d.get('bank') or {}).get('name') or d.get('bank_name') or 'Paystack'}*\nAccount Number: `{d['account_number']}`\nAccount Name: *{d.get('account_name','')}*\nAmount: *₦{amt:,}*\n\n⚠️ Transfer exact amount only. This account go expire soon.",parse_mode="Markdown",reply_markup=kb([[("✅ Check Payment",callback_data=f"checkpay:{ref}")]]))
   else:await up.message.reply_text("❌ Payment could not start.")
   return
  if aw=="bqty":

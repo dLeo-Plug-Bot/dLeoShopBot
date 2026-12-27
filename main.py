@@ -84,8 +84,50 @@ def init():
         "CREATE TABLE IF NOT EXISTS support_map(admin_msg_id BIGINT PRIMARY KEY, user_id BIGINT)",
         "CREATE TABLE IF NOT EXISTS payouts(id SERIAL PRIMARY KEY, owner_id BIGINT, role TEXT, order_details TEXT, sale_price BIGINT, percent INT, amount BIGINT, status TEXT, due_at TEXT, bank_details TEXT, created_at TEXT)",
         "CREATE TABLE IF NOT EXISTS category_status(owner_id BIGINT, category TEXT, status TEXT, PRIMARY KEY(owner_id, category))",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS balance BIGINT DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS spent BIGINT DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_by BIGINT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_paid BOOLEAN DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS restricted BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE settings ADD COLUMN IF NOT EXISTS value TEXT",
+        "ALTER TABLE number_prices ADD COLUMN IF NOT EXISTS price BIGINT",
+        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS user_id BIGINT",
+        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS amount BIGINT",
+        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS status TEXT",
+        "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS user_id BIGINT",
+        "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS amount BIGINT",
+        "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS type TEXT",
+        "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS note TEXT",
+        "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS created_at TEXT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS user_id BIGINT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS number_title TEXT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS phone TEXT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS price BIGINT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS status TEXT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS external_id TEXT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS code TEXT",
+        "ALTER TABLE number_orders ADD COLUMN IF NOT EXISTS created_at TEXT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS user_id BIGINT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS title TEXT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS link TEXT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS price BIGINT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS qty BIGINT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending'",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS external_id TEXT",
+        "ALTER TABLE boost_orders ADD COLUMN IF NOT EXISTS created_at TEXT",
+        "ALTER TABLE log_products ADD COLUMN IF NOT EXISTS category TEXT",
+        "ALTER TABLE log_products ADD COLUMN IF NOT EXISTS title TEXT",
+        "ALTER TABLE log_products ADD COLUMN IF NOT EXISTS price BIGINT",
+        "ALTER TABLE log_products ADD COLUMN IF NOT EXISTS vendor_id BIGINT",
+        "ALTER TABLE log_products ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'",
+        "ALTER TABLE log_stock ADD COLUMN IF NOT EXISTS product_id INT",
+        "ALTER TABLE log_stock ADD COLUMN IF NOT EXISTS details TEXT",
+        "ALTER TABLE log_stock ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'available'",
+        "ALTER TABLE log_stock ADD COLUMN IF NOT EXISTS buyer_id BIGINT",
+        "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS username TEXT",
+        "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS status TEXT",
         "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'vendor'",
         "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS full_name TEXT",
         "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS whatsapp_number TEXT",
@@ -93,7 +135,18 @@ def init():
         "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS bank_name TEXT",
         "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS account_number TEXT",
         "ALTER TABLE vendors ADD COLUMN IF NOT EXISTS account_name TEXT",
-        "ALTER TABLE log_products ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'",
+        "ALTER TABLE support_map ADD COLUMN IF NOT EXISTS user_id BIGINT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS owner_id BIGINT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS role TEXT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS order_details TEXT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS sale_price BIGINT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS percent INT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS amount BIGINT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS status TEXT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS due_at TEXT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS bank_details TEXT",
+        "ALTER TABLE payouts ADD COLUMN IF NOT EXISTS created_at TEXT",
+        "ALTER TABLE category_status ADD COLUMN IF NOT EXISTS status TEXT",
     ]:
         q(sql)
 
@@ -200,7 +253,7 @@ def nav_rows(back_data=None, page=None, total_pages=1, page_prefix=None):
 def home_kb(user):
     role = role_of(user)
     kb = [
-        [B("Buy Logs🪵", callback_data="logs")],
+        [B("Buy Logs🪵", callback_data="logs:0")],
         [B("Buy Numbers 📞", callback_data="numbers:0")],
         [B("Boost Accounts 🚀", callback_data="boost")],
         [B("Wallet💰", callback_data="wallet"), B("Profile 👤", callback_data="profile")],
@@ -234,9 +287,7 @@ def sim_countries():
             names = []
         if not names:
             names = PIN_COUNTRIES[:]
-        pinned = [c for c in PIN_COUNTRIES if c in names]
-        rest = sorted([c for c in names if c not in PIN_COUNTRIES])
-        return pinned + rest
+        return [c for c in PIN_COUNTRIES if c in names] + sorted([c for c in names if c not in PIN_COUNTRIES])
     return cached("sim_countries", fetch, 3600)
 
 def sim_products(country):
@@ -249,9 +300,7 @@ def sim_products(country):
             names = []
         if not names:
             names = PIN_PRODUCTS[:]
-        pinned = [p for p in PIN_PRODUCTS if p in names]
-        rest = sorted([p for p in names if p not in PIN_PRODUCTS])
-        return pinned + rest
+        return [p for p in PIN_PRODUCTS if p in names] + sorted([p for p in names if p not in PIN_PRODUCTS])
     return cached(f"sim_products:{country}", fetch, 1800)
 
 def sim_prices(country, product):
@@ -281,8 +330,7 @@ def num_options(country, product):
             uniq.append((cost, op))
             seen.add(cost)
     picks = uniq if len(uniq) <= 3 else [uniq[0], uniq[len(uniq) // 2], uniq[-1]]
-    options = [(f"server {i + 1}", math.ceil(cost * setting("FIVESIM_RATE") + setting("FIVESIM_PROFIT"))) for i, (cost, op) in enumerate(picks)]
-    return options, [op for cost, op in picks]
+    return [(f"server {i + 1}", math.ceil(cost * setting("FIVESIM_RATE") + setting("FIVESIM_PROFIT"))) for i, (cost, op) in enumerate(picks)], [op for cost, op in picks]
 
 def globe(action, **kwargs):
     response = requests.post(GLOBE_URL, data={"key": GLOBE_KEY, "action": action, **kwargs}, timeout=20)
@@ -554,6 +602,7 @@ async def show_manage_list(qq, ctx, kind, page=0, search=""):
         rows = q("SELECT user_id, username, status FROM vendors WHERE COALESCE(role,'vendor')='vendor' ORDER BY user_id DESC")
         title, search_cb, detail = "🏪 Manage Vendors", "search_vendor", "m_vendor"
         items = [(r[0], f"@{r[1]} ({r[0]}) {r[2]}") for r in rows]
+    search = search or ctx.user_data.get(f"{kind}_search", "")
     if search:
         items = [x for x in items if search.lower() in x[1].lower()]
     per = 10
@@ -565,6 +614,23 @@ async def show_manage_list(qq, ctx, kind, page=0, search=""):
     kb.append([B("Search 🔍", callback_data=search_cb)])
     kb += nav_rows("admin", page, total, f"m_{kind}")
     await qq.edit_message_text(f"{title}\nPage {page + 1}/{total}" + (f"\nSearch: {search}" if search else ""), reply_markup=M(kb))
+
+async def show_boost_services(qq, ctx, platform, page=0, search=""):
+    services = ctx.user_data.get("bsvcs_all") or []
+    if search:
+        services = [s for s in services if search.lower() in s["name"].lower()]
+    ctx.user_data["bplatform"] = platform
+    ctx.user_data["bsvcs"] = services
+    per = 10
+    total = max(1, math.ceil(len(services) / per))
+    page = max(0, min(page, total - 1))
+    if not services:
+        await qq.edit_message_text("❌ No services available.", reply_markup=M(nav_rows("boost")))
+        return
+    kb = [[B(f"{s['name'][:38]} - ₦{boost_price(s['rate'], 1000):,}/1k", callback_data=f"bsvc:{page * per + i}")] for i, s in enumerate(services[page * per:(page + 1) * per])]
+    kb.append([B("Search 🔍", callback_data="search_boost")])
+    kb += nav_rows("boost", page, total, "bsvcs")
+    await qq.edit_message_text(f"Boost Accounts 🚀\n{platform}\nChoose Service:\nPage {page + 1}/{total}", reply_markup=M(kb))
 
 async def callback(update, ctx):
     qq = update.callback_query
@@ -578,7 +644,6 @@ async def callback(update, ctx):
     if restricted and data.startswith(("buynum:", "buylog:", "bconfirm")):
         await qq.answer("🚫 You are restricted from buying. Contact Support 🎧", show_alert=True)
         return
-
     if data == "home":
         await qq.answer()
         await show_home(qq, user)
@@ -685,8 +750,7 @@ async def callback(update, ctx):
     elif data.startswith("boostplat:"):
         platform = data.split(":", 1)[1]
         await qq.answer("Loading services...")
-        services = [s for s in await asyncio.to_thread(boost_services) if platform_of(s) == platform]
-        ctx.user_data["bsvcs_all"] = services
+        ctx.user_data["bsvcs_all"] = [s for s in await asyncio.to_thread(boost_services) if platform_of(s) == platform]
         await show_boost_services(qq, ctx, platform, 0)
     elif data.startswith("bsvcs:"):
         await qq.answer()
@@ -738,7 +802,7 @@ async def callback(update, ctx):
         rows = [r for r in rows if r[4] > 0]
         search = ctx.user_data.get("log_search", "")
         if search:
-            rows = [r for r in rows if search.lower() in (r[1] + " " + r[2]).lower()]
+            rows = [r for r in rows if search.lower() in (str(r[1]) + " " + str(r[2])).lower()]
         per = 10
         total = max(1, math.ceil(len(rows) / per))
         page = max(0, min(page, total - 1))
@@ -821,7 +885,7 @@ async def callback(update, ctx):
             return
         ctx.user_data["awaiting"] = "v_add"
         await qq.answer()
-        await qq.edit_message_text("Send your log like this:\nCategory | Title | Price | Details", reply_markup=M(nav_rows("vendor")))
+        await qq.edit_message_text("Send your log like this:\n\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2\nBackend Log 3", reply_markup=M(nav_rows("vendor")))
     elif data.startswith("v_my_logs"):
         if not can_manage(user):
             await qq.answer("Vendor only", show_alert=True)
@@ -830,7 +894,7 @@ async def callback(update, ctx):
         rows = q("SELECT p.id, p.category, p.title, p.price, COALESCE(p.status,'active'), COUNT(s.id) FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available' WHERE p.vendor_id=%s GROUP BY p.id ORDER BY p.id DESC", (user.id,))
         search = ctx.user_data.get("my_log_search", "")
         if search:
-            rows = [r for r in rows if search.lower() in (r[1] + " " + r[2]).lower()]
+            rows = [r for r in rows if search.lower() in (str(r[1]) + " " + str(r[2])).lower()]
         per = 10
         total = max(1, math.ceil(len(rows) / per))
         page = max(0, min(page, total - 1))
@@ -964,9 +1028,8 @@ async def callback(update, ctx):
         if not is_super(user):
             await qq.answer("Only super admin", show_alert=True)
             return
-        kind = data.split(":")[0][2:]
         await qq.answer()
-        await show_manage_list(qq, ctx, kind, int(data.split(":")[1]))
+        await show_manage_list(qq, ctx, data.split(":")[0][2:], int(data.split(":")[1]))
     elif data in ("search_user", "search_admin", "search_vendor"):
         ctx.user_data["awaiting"] = data
         await qq.answer()
@@ -1069,28 +1132,11 @@ async def callback(update, ctx):
     elif data == "admin_add_log":
         ctx.user_data["awaiting"] = "admin_add_log"
         await qq.answer()
-        await qq.edit_message_text("🪵 Send log like this:\nCategory | Title | Price | Details", reply_markup=M(nav_rows("admin")))
+        await qq.edit_message_text("Send your log like this:\n\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2\nBackend Log 3", reply_markup=M(nav_rows("admin")))
     elif data == "admin_broadcast":
         ctx.user_data["awaiting"] = "admin_broadcast"
         await qq.answer()
         await qq.edit_message_text("📢 Send broadcast message:", reply_markup=M(nav_rows("admin")))
-
-async def show_boost_services(qq, ctx, platform, page=0, search=""):
-    services = ctx.user_data.get("bsvcs_all") or []
-    if search:
-        services = [s for s in services if search.lower() in s["name"].lower()]
-    ctx.user_data["bplatform"] = platform
-    ctx.user_data["bsvcs"] = services
-    per = 10
-    total = max(1, math.ceil(len(services) / per))
-    page = max(0, min(page, total - 1))
-    if not services:
-        await qq.edit_message_text("❌ No services available.", reply_markup=M(nav_rows("boost")))
-        return
-    kb = [[B(f"{s['name'][:38]} - ₦{boost_price(s['rate'], 1000):,}/1k", callback_data=f"bsvc:{page * per + i}")] for i, s in enumerate(services[page * per:(page + 1) * per])]
-    kb.append([B("Search 🔍", callback_data="search_boost")])
-    kb += nav_rows("boost", page, total, "bsvcs")
-    await qq.edit_message_text(f"Boost Accounts 🚀\n{platform}\nChoose Service:\nPage {page + 1}/{total}", reply_markup=M(kb))
 
 async def approve_vendor(update, ctx):
     if is_super(update.effective_user) and ctx.args and ctx.args[0].isdigit():
@@ -1152,8 +1198,8 @@ async def message(update, ctx):
         return
     if awaiting in ("search_user", "search_admin", "search_vendor"):
         kind = awaiting.split("_")[1] + "s"
-        await update.message.reply_text("Search 🔍 result ready:", reply_markup=M([[B("Open Result", callback_data=f"m_{kind}:0")]] + nav_rows("admin")))
         ctx.user_data[f"{kind}_search"] = text
+        await update.message.reply_text("Search 🔍 result ready:", reply_markup=M([[B("Open Result", callback_data=f"m_{kind}:0")]] + nav_rows("admin")))
         return
     if awaiting in ("m_user_bal", "m_user_balneg") and is_super(user):
         uid = ctx.user_data.pop("target_uid", None)
@@ -1260,15 +1306,28 @@ async def message(update, ctx):
         await update.message.reply_text("✅ Your message has been sent to support. We will reply here.", reply_markup=home_kb(user))
         return
     if awaiting in ("v_add", "admin_add_log"):
-        parts = [x.strip() for x in text.split("|", 3)]
-        if len(parts) != 4:
-            await update.message.reply_text("❌ Use: Category | Title | Price | Details")
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        if not lines:
+            await update.message.reply_text("❌ Send:\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2")
             return
-        category, title, price, details = parts
-        price = int(re.sub(r"[^0-9]", "", price))
+        parts = [x.strip() for x in lines[0].split("|")]
+        backends = lines[1:]
+        if len(parts) == 4 and not backends:
+            category, title, price, details = parts
+            backends = [details]
+        elif len(parts) == 3:
+            category, title, price = parts
+        else:
+            await update.message.reply_text("❌ Send:\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2\nBackend Log 3")
+            return
+        if not backends:
+            await update.message.reply_text("❌ Add at least one backend log under the first line.")
+            return
+        price = int(re.sub(r"[^0-9]", "", price) or 0)
         pid = q("INSERT INTO log_products(category, title, price, vendor_id, status) VALUES(%s,%s,%s,%s,'active') RETURNING id", (category, title, price, user.id), True)[0]
-        q("INSERT INTO log_stock(product_id, details) VALUES(%s,%s)", (pid, details))
-        await update.message.reply_text("✅ Log added.", reply_markup=home_kb(user))
+        for backend in backends:
+            q("INSERT INTO log_stock(product_id, details, status) VALUES(%s,%s,'available')", (pid, backend))
+        await update.message.reply_text(f"✅ Log added.\n{category} | {title} | ₦{price:,}\nBackend added: {len(backends)}", reply_markup=home_kb(user))
         return
     if awaiting == "admin_bulk_price" and is_super(user):
         if text == "0":

@@ -379,7 +379,7 @@ async def cb(up,ctx):
  elif d.startswith("products:"):await show_products(qq,ctx,ctx.user_data.get("country","usa"),int(d.split(":")[1]))
  elif d=="search_product":ctx.user_data["await"]="search_product";await qq.edit_message_text("Search 🔍\nSend platform name:",reply_markup=M(nav("numbers:0")))
  elif d.startswith("product:"):await show_opts(qq,ctx,u.id,ctx.user_data.get("country","usa"),ctx.user_data["products"][int(d.split(":")[1])])
-   elif d.startswith("buynum:"):
+ elif d.startswith("buynum:"):
   _,country,product,idx,price=d.split(":");idx,price=int(idx),int(price);key=f"num:{u.id}"
   if key in LOCKS:await qq.message.reply_text("Please wait");return
   if bal(u.id)[0]<price:await qq.edit_message_text(f"❌ Insufficient balance.\nPrice: ₦{price:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("numbers:0")));return

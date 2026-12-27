@@ -641,7 +641,7 @@ async def msg(up,ctx):
   r=await asyncio.to_thread(requests.post,"https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{u.id}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{}},timeout=20);res=r.json();d=res.get("data") or {}
   print("PAYSTACK:",res)
   if res.get("status") and d.get("account_number"):await up.message.reply_text(f"🏦 *Fund ₦{amt:,}*\n\nBank: *{(d.get('bank') or {}).get('name') or d.get('bank_name') or 'Paystack'}*\nAccount Number: `{d['account_number']}`\nAccount Name: *{d.get('account_name','')}*\nAmount: *₦{amt:,}*\n\n⚠️ Transfer exact amount only. This account go expire soon.",parse_mode="Markdown",reply_markup=M([[B("✅ Check Payment",callback_data=f"checkpay:{ref}")]]))
-  else:await up.message.reply_text("❌ Payment could not start.")
+  else:await up.message.reply_text(f"❌ {res.get('message')}")
   return
  if aw=="bqty":
   qty=int(re.sub(r"[^0-9]","",text)or 0);s=ctx.user_data.get("bsvc")

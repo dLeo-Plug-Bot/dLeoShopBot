@@ -639,7 +639,11 @@ async def msg(up,ctx):
   if q("SELECT id FROM log_categories WHERE lower(name)=lower(%s)",(name,),1):await up.message.reply_text(f"⚠️ Category already exists: {name}",reply_markup=M([[B("Manage Categories 🗂️",callback_data="a_cats")]]+nav(None)));return
   q("INSERT INTO log_categories(name)VALUES(%s)",(name,))
   await up.message.reply_text(f"✅ Category added: {name}",reply_markup=M([[B("Manage Categories 🗂️",callback_data="a_cats")]]+nav(None)));return
- if aw=="search_country":await show_countries(up.message,ctx,0,text);return
+ if aw=="v_add_title":
+  title=text.strip();dlog=ctx.user_data.get("addlog") or {}
+  if not dlog:await up.message.reply_text("❌ Start again from Add Log Stock.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add")]]+nav(None)));return
+  if not title or len(title)>100:ctx.user_data["await"]="v_add_title";await up.message.reply_text("Send a valid log title (max 100 characters):");return
+  dlog["title"]=title;ctx.user_data["addlog"]=dlog;ctx.user_data["await"]="v_add_price";await up.message.reply_text(f"🪵 {dlog['category']} | {title}\n\nSend price per log (numbers only, e.g. 5000):",reply_markup=M(nav("vendor")));return if aw=="search_country":await show_countries(up.message,ctx,0,text);return
  if aw=="search_product":await show_products(up.message,ctx,ctx.user_data.get("country","usa"),0,text);return
  if aw=="search_log":ctx.user_data["log_search"]=text;await up.message.reply_text("Search 🔍 ready:",reply_markup=M([[B("Buy Logs🪵",callback_data="logs:0")]]+nav(None)));return
  if aw=="search_my_log":ctx.user_data["my_log_search"]=text;await up.message.reply_text("Search 🔍 ready:",reply_markup=M([[B("My Logs 📋",callback_data="v_my_logs:0")]]+nav("vendor")));return

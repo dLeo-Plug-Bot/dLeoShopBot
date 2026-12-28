@@ -396,7 +396,7 @@ async def cb(up,ctx):
    if code!=200 or not res.get("phone"):await qq.edit_message_text("❌ Number unavailable. Try another server.",reply_markup=M(nav("numbers:0")));return
    sid=str(res["id"]);debit(u.id,price,f"{country} {product}");created=now()
    oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at)VALUES(%s,%s,%s,%s,'active',%s,%s)RETURNING id",(u.id,f"{label(country)} {label(product)}",res["phone"],price,sid,created),1)[0]
-   await qq.edit_message_text(f"✅ Number Purchased\n\nOrder ID: {sid}\n{label(country)} {label(product)}\nNumber: {res['phone']}\nPrice: ₦{price:,}\nStatus: active\n⏳ Expires In: {left(created)}\nCode(s): waiting",reply_markup=M([[B("My Numbers 📞",callback_data="my_numbers")]]+nav("numbers:0")))
+   await qq.edit_message_text(f"✅ Number Purchased\n\nOrder ID: {sid}\n{label(country)} {label(product)}\nNumber: {res['phone']}\nPrice: ₦{price:,}\nStatus: active\n⏳ Expires In: {left(created)}\nCode(s): waiting",reply_markup=M([[B("❌ Cancel Number",callback_data=f"cancel:{sid}")],[B("My Numbers 📞",callback_data="my_numbers")]]+nav("numbers:0")))
    asyncio.create_task(poll_num(ctx,oid,qq.message.chat.id,qq.message.message_id));await notify(ctx,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {u.id}")
   finally:LOCKS.discard(key)
  elif d=="my_numbers":

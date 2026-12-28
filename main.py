@@ -203,7 +203,7 @@ async def poll_num(ctx,oid,chat=None,mid=None):
      await ctx.bot.send_message(r[0],f"✅ Code Received\n\nOrder ID: {r[5]}\n{r[1]}\nNumber: {r[2]}\nCode: {code}\n⏳ Time Left: {left(r[6])}",reply_markup=M(nav("wallet")))
    if chat and mid and time.time()-last>=30:
     last=time.time()
-    try:await ctx.bot.edit_message_text(chat_id=chat,message_id=mid,text=f"✅ Number Purchased\n\nOrder ID: {r[5]}\n{r[1]}\nNumber: {r[2]}\nPrice: ₦{r[3]:,}\nStatus: active\n⏳ Expires In: {left(r[6])}\nCode(s): {', '.join(codes)or'waiting'}",reply_markup=M([[B("My Numbers 📞",callback_data="my_numbers")]]+nav("numbers:0")))
+    try:await ctx.bot.edit_message_text(chat_id=chat,message_id=mid,text=f"✅ Number Purchased\n\nOrder ID: {r[5]}\n{r[1]}\nNumber: {r[2]}\nPrice: ₦{r[3]:,}\nStatus: active\n⏳ Expires In: {left(r[6])}\nCode(s): {', '.join(codes)or'waiting'}",reply_markup=M(([[B("❌ Cancel Number",callback_data=f"cancel:{r[5]}")]] if not codes else [])+[[B("My Numbers 📞",callback_data="my_numbers")]]+nav("numbers:0")))
     except:pass
    if str(d.get("status","")).upper()in("CANCELED","CANCELLED","TIMEOUT","BANNED","FINISHED"):break
   except Exception as e:print("POLL NUM",repr(e),flush=True)

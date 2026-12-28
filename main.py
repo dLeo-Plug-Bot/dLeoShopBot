@@ -14,6 +14,8 @@ SUPER=env("SUPER_ADMIN_USERNAME","SUPER_ADMIN",d="hardesoy3").replace("@","").lo
 SIM=env("FIVESIM_API_URL",d="https://5sim.net/v1").rstrip("/")
 if not SIM.endswith("/v1"):SIM+="/v1"
 SIMK=env("FIVESIM_API_KEY");GLOBE=env("GLOBERBOOST_API_URL",d="https://globerboost.com/api/v2");GLOBEK=env("GLOBERBOOST_API_KEY")
+SUJAN=env("SUJAN_API_KEY");SUJAN_URL=env("SUJAN_API_URL",d="https://api.sujanlogsmarketplace.com/v1").rstrip("/")
+SH_S={"Authorization":f"Bearer {SUJAN}","Content-Type":"application/json","Accept":"application/json"}
 SH={"Authorization":f"Bearer {SIMK}","Accept":"application/json"};CACHE={};LOCKS=set();LOW=set();UCACHE={};DBLOCAL=threading.local()
 PIN_C=["usa","england","canada","australia","germany","france","netherlands","spain","italy","india","nigeria","brazil","indonesia","philippines","vietnam","russia","ukraine","poland","turkey","mexico","ghana","kenya","southafrica"]
 PIN_P=["whatsapp","telegram","facebook","instagram","google","signal","gmail","youtube","tiktok","twitter","discord","snapchat","microsoft","apple","amazon","netflix","paypal","binance","uber","linkedin","spotify"]

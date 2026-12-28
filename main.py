@@ -490,7 +490,13 @@ async def cb(up,ctx):
   ctx.user_data.update(apply={});ctx.user_data["await"]="e_name"
   cur=f"Current:\nName: {r[0]}\nWhatsApp: {r[1]}\nCalling: {r[2]}\nBank: {r[3]}\nAccount Number: {r[4]}\nAccount Name: {r[5]}\n\n"if r else""
   await qq.edit_message_text(f"🏦 Edit Details\n\n{cur}Send your name:",reply_markup=M(nav("vendor")))
- elif d=="v_add":ctx.user_data["await"]="v_add";await qq.edit_message_text("Send log like this:\n\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2\nBackend Log 3",reply_markup=M(nav("vendor")))
+  elif d=="v_add":
+   if role(u) not in ("super","coadmin","vendor"):await qq.edit_message_text("❌ Only vendors and admins can add logs.",reply_markup=M(nav(None)));return
+   rows=q("SELECT id,name FROM log_categories ORDER BY name")
+   if not rows:await qq.edit_message_text("❌ No categories available yet.",reply_markup=M(nav("vendor")));return
+   kb=[[B(name,callback_data=f"v_addcat:{cid}")]for cid,name in rows];kb+=nav("vendor")
+   ctx.user_data.pop("await",None);ctx.user_data.pop("addlog",None)
+   await qq.edit_message_text("🪵 Add Log Stock\n\nChoose category:",reply_markup=M(kb))
  elif d.startswith("v_my_logs"):
   page=int(d.split(":")[1])if":"in d else 0;rows=q("SELECT p.id,p.category,p.title,p.price,COALESCE(p.status,'active'),COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'WHERE p.vendor_id=%s GROUP BY p.id ORDER BY p.id DESC",(u.id,))
   search=ctx.user_data.get("my_log_search","")

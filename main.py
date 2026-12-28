@@ -73,7 +73,9 @@ def init():
  "payouts":"owner_id BIGINT,role TEXT,order_details TEXT,sale_price BIGINT,percent INT,amount BIGINT,status TEXT,due_at TEXT,bank_details TEXT,created_at TEXT",
  "category_status":"status TEXT"}
  for s in tables:q(s)
+ q("INSERT INTO log_categories(name) SELECT DISTINCT category FROM log_products WHERE category IS NOT NULL AND category<>'' ON CONFLICT(name)DO NOTHING")
  for t,cs in cols.items():
+ 
   for c in cs.split(","):q(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c.strip()}")
  # Recover backend details from old column names
  try:

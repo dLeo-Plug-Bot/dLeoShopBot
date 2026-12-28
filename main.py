@@ -399,6 +399,13 @@ async def cb(up,ctx):
    await qq.edit_message_text(f"✅ Number Purchased\n\nOrder ID: {sid}\n{label(country)} {label(product)}\nNumber: {res['phone']}\nPrice: ₦{price:,}\nStatus: active\n⏳ Expires In: {left(created)}\nCode(s): waiting",reply_markup=M([[B("❌ Cancel Number",callback_data=f"cancel:{sid}")],[B("My Numbers 📞",callback_data="my_numbers")]]+nav("numbers:0")))
    asyncio.create_task(poll_num(ctx,oid,qq.message.chat.id,qq.message.message_id));await notify(ctx,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {u.id}")
   finally:LOCKS.discard(key)
+ elif d.startswith("cancel:"):
+  sid=d.split(":",1)[1];row=q("SELECT price,status,code FROM number_orders WHERE external_id=%s AND user_id=%s",(sid,u.id),1)
+  if not row or row[1]!="active" or row[2]:await qq.edit_message_text("❌ This number can no longer be cancelled.",reply_markup=M(nav("numbers:0")));return
+  r=await asyncio.to_thread(requests.get,f"{SIM}/user/cancel/{sid}",headers=SH,timeout=20)
+  if r.status_code!=200:await qq.edit_message_text("❌ Could not cancel this number. Please try again shortly.",reply_markup=M([[B("❌ Cancel Number",callback_data=f"cancel:{sid}")]]+nav("numbers:0")));return
+  q("UPDATE number_orders SET status='cancelled' WHERE external_id=%s AND user_id=%s AND status='active'",(sid,u.id));credit(u.id,row[0],"Refund cancelled number")
+  await qq.edit_message_text(f"✅ Number Cancelled\n\nOrder ID: {sid}\nRefund: ₦{row[0]:,}\nThe money has been returned to your wallet.",reply_markup=M(nav("numbers:0")))
  elif d=="my_numbers":
   rows=q("SELECT external_id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 15",(u.id,))
   lines=[f"Order ID: {a}\n{b} {c} ₦{p:,}\nStatus: {s}\n⏳ Time Left: {left(t)if s=='active'else'00:00'}\nCode(s): {code or'waiting'}"for a,b,c,p,s,code,t in rows]

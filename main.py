@@ -582,23 +582,22 @@ async def cb(up,ctx):
    txt="🗂️ Manage Categories\n"+"\n".join(f"• {name} ({n})"for cid,name,n in rows)
    await qq.edit_message_text(txt,reply_markup=M(kb))
  elif d=="a_removecats":
-   if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
-   rows=q("SELECT c.id,c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)GROUP BY c.id ORDER BY c.name")
-   kb=[[B(f"🗑️ {name} ({n})",callback_data=f"a_delcat:{cid}")]for cid,name,n in rows];kb.append([B("⬅️ Back",callback_data="a_cats")])
-   await qq.edit_message_text("🗑️ Tap category wey you wan remove:",reply_markup=M(kb))
+  if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
+  rows=q("SELECT c.id,c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)GROUP BY c.id ORDER BY c.name")
+  kb=[[B(f"🗑️ {name} ({n})",callback_data=f"a_delcat:{cid}")]for cid,name,n in rows];kb.append([B("⬅️ Back",callback_data="a_cats")])
+  await qq.edit_message_text("🗑️ Tap category wey you wan remove:",reply_markup=M(kb))
  elif d.startswith("a_delcat:"):
-   if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
-   cid=int(d.split(":")[1]);r=q("SELECT c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)WHERE c.id=%s GROUP BY c.id",(cid,),1)
-   if not r:await qq.edit_message_text("❌ Category no dey again.",reply_markup=M([[B("⬅️ Back",callback_data="a_removecats")]]));return
-   if r[1]:await qq.edit_message_text(f"⚠️ {r[0]} still get {r[1]} title(s).\nRemove/move those titles first.",reply_markup=M([[B("⬅️ Back",callback_data="a_removecats")]]));return
-   kb=[[B("✅ Yes, Remove",callback_data=f"a_delcat_yes:{cid}")],[B("⬅️ Back",callback_data="a_removecats")]]
-   await qq.edit_message_text(f"🗑️ Remove {r[0]}?",reply_markup=M(kb))
+  if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
+  cid=int(d.split(":")[1]);r=q("SELECT c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)WHERE c.id=%s GROUP BY c.id",(cid,),1)
+  if not r:await qq.edit_message_text("❌ Category no dey again.",reply_markup=M([[B("⬅️ Back",callback_data="a_removecats")]]));return
+  if r[1]:await qq.edit_message_text(f"⚠️ {r[0]} still get {r[1]} title(s).\nRemove/move those titles first.",reply_markup=M([[B("⬅️ Back",callback_data="a_removecats")]]));return
+  kb=[[B("✅ Yes, Remove",callback_data=f"a_delcat_yes:{cid}")],[B("⬅️ Back",callback_data="a_removecats")]]
+  await qq.edit_message_text(f"🗑️ Remove {r[0]}?",reply_markup=M(kb))
  elif d.startswith("a_delcat_yes:"):
-   if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
-   cid=int(d.split(":")[1]);q("DELETE FROM log_categories WHERE id=%s",(cid,))
-   await qq.edit_message_text("✅ Category removed.",reply_markup=M([[B("⬅️ Back",callback_data="a_cats")]]))
- 
-elif d=="a_broadcast":ctx.user_data["await"]="a_broadcast";await qq.edit_message_text("📢 Send broadcast:",reply_markup=M(nav("admin")))
+  if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
+  cid=int(d.split(":")[1]);q("DELETE FROM log_categories WHERE id=%s",(cid,))
+  await qq.edit_message_text("✅ Category removed.",reply_markup=M([[B("⬅️ Back",callback_data="a_cats")]]))
+ elif d=="a_broadcast":ctx.user_data["await"]="a_broadcast";await qq.edit_message_text("📢 Send broadcast:",reply_markup=M(nav("admin")))
   
 async def approve_cmd(up,ctx):
  if is_super(up.effective_user)and ctx.args and ctx.args[0].isdigit():uid=int(ctx.args[0]);q("UPDATE vendors SET status='approved',role='vendor'WHERE user_id=%s",(uid,));CACHE.pop(f"role:{uid}",None);await ctx.bot.send_message(uid,"✅ Vendor approved.");await up.message.reply_text("✅ Vendor approved.")

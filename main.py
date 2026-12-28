@@ -440,20 +440,34 @@ async def cb(up,ctx):
  elif d=="my_boosts":
   rows=q("SELECT external_id,title,qty,price,status FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 15",(u.id,))
   await qq.edit_message_text("🚀 My Boost\n\n"+"\n\n".join([f"Order ID: {a}\n{b[:40]} x{c:,} ₦{p:,}\nStatus: {s}"for a,b,c,p,s in rows]or["No boost orders yet."]),reply_markup=M(nav("wallet")))
- elif d.startswith("logs"):
+  elif d.startswith("logs"):
   page=int(d.split(":")[1])if":"in d else 0
   rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
   rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
-  if search:rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
-  per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-  kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]]
-  kb.append([B("Search 🔍",callback_data="search_log")]);kb+=nav(None,page,total,"logs")
-  await qq.edit_message_text(f"Buy Logs🪵\nChoose one:\nPage {page+1}/{total}",reply_markup=M(kb))
+  if search:
+   rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
+   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
+   kb=[[B(f"{t[:30]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]]
+   kb.append([B("Clear Search ❌",callback_data="clear_log_search")]);kb+=nav(None,page,total,"logs")
+   await qq.edit_message_text(f"Buy Logs🪵\nSearch: {search}\nPage {page+1}/{total}",reply_markup=M(kb));return
+  cats={}
+  for pid,c,t,p,n in rows:cats[c]=cats.get(c,0)+n
+  kb=[[B(f"{c} ({n})",callback_data=f"logcat:{c}")]for c,n in cats.items()]
+  kb.append([B("Search 🔍",callback_data="search_log")])
+  await qq.edit_message_text("Buy Logs🪵\nSelect category:",reply_markup=M(kb))
+ elif d=="clear_log_search":ctx.user_data["log_search"]="";await qq.edit_message_text("Search cleared ✅",reply_markup=M([[B("Buy Logs 🪵",callback_data="logs:0")]]))
+ elif d.startswith("logcat:"):
+  cat=d.split(":",1)[1]
+  rows=q("SELECT p.id,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND p.category=%s AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC",(cat,))
+  rows=[r for r in rows if r[3]>0]
+  kb=[[B(f"{t[:30]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,t,p,n in rows]
+  kb.append([B("⬅️ Categories",callback_data="logs:0")])
+  await qq.edit_message_text(f"🪵 {cat}\nSelect title:",reply_markup=M(kb))
  elif d=="search_log":ctx.user_data["await"]="search_log";await qq.edit_message_text("Search 🔍\nSend log name:",reply_markup=M(nav("logs:0")))
  elif d.startswith("buylog:"):
-  pid=int(d.split(":")[1]);r=q("SELECT category,title,price FROM log_products WHERE id=%s AND vendor_id IS NOT NULL",(pid,),1)
-  if not r:await qq.message.reply_text("Log not available");return
-  await qq.edit_message_text(f"🪵 Confirm Buy\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M([[B("Confirm Buy ✅",callback_data=f"confirmbuy:{pid}")],[B("Cancel ❌",callback_data="logs:0")]]))
+  pid=int(d.split(":")[1]);r=q("SELECT p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' WHERE p.id=%s AND p.vendor_id IS NOT NULL GROUP BY p.id",(pid,),1)
+  if not r or r[3]<1:await qq.message.reply_text("Log not available");return
+  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {r[0]}\nTitle: {r[1]}\nPrice: ₦{r[2]:,}\nStock left: {r[3]}\nYour balance: ₦{bal(u.id)[0]:,}\n\nBuy Now go deliver only the next 1 backend.",reply_markup=M([[B("Buy Now ✅",callback_data=f"confirmbuy:{pid}")],[B("⬅️ Back",callback_data=f"logcat:{r[0]}")]]))
  elif d.startswith("confirmbuy:"):
   pid=int(d.split(":")[1]);key=f"log:{u.id}:{pid}"
   if key in LOCKS:await qq.message.reply_text("Please wait");return

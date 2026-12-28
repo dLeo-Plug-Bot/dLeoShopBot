@@ -521,7 +521,7 @@ async def cb(up,ctx):
  elif d.startswith("v_categories"):
   page=int(d.split(":")[1])if":"in d else 0;rows=q("SELECT p.category,COALESCE(cs.status,'active'),COUNT(DISTINCT p.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id=%s GROUP BY p.category,cs.status ORDER BY p.category",(u.id,))
   ctx.user_data["cats"]=[r[0]for r in rows];per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-  kb=[[B(f"{c} ({n} titles) {s}",callback_data=f"v_cat:{page*per+i}")]for i,(c,s,n)in enumerate(rows[page*per:(page+1)*per])];kb+=nav("vendor",page,total,"v_categories")
+  kb=[[B(f"{c} ({n}) {s}",callback_data=f"v_cat:{page*per+i}")]for i,(c,s,n)in enumerate(rows[page*per:(page+1)*per])];kb+=nav("vendor",page,total,"v_categories")
   await qq.edit_message_text(f"🗂️ My Categories\nPage {page+1}/{total}",reply_markup=M(kb))
  elif d.startswith("v_cat:"):
   i=int(d.split(":")[1]);cat=ctx.user_data["cats"][i];r=q("SELECT status FROM category_status WHERE owner_id=%s AND category=%s",(u.id,cat),1);s=r[0]if r else"active"
@@ -578,10 +578,27 @@ async def cb(up,ctx):
  elif d=="a_cats":
    if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
    rows=q("SELECT c.id,c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)GROUP BY c.id ORDER BY c.name")
-   kb=[[B(f"🗑️ {name} ({n} titles)",callback_data=f"a_delcat:{cid}")]for cid,name,n in rows]
-   kb.append([B("Add Category ➕",callback_data="a_addcat")]);kb+=nav("admin")
-   await qq.edit_message_text("🗂️ Manage Categories\nTap category to remove am:",reply_markup=M(kb))
+   kb=[[B("Add Category ➕",callback_data="a_addcat")],[B("Remove Category 🗑️",callback_data="a_removecats")]];kb+=nav("admin")
+   txt="🗂️ Manage Categories\n"+"\n".join(f"• {name} ({n})"for cid,name,n in rows)
+   await qq.edit_message_text(txt,reply_markup=M(kb))
+   elif d=="a_removecats":
+   if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
+   rows=q("SELECT c.id,c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)GROUP BY c.id ORDER BY c.name")
+   kb=[[B(f"🗑️ {name} ({n})",callback_data=f"a_delcat:{cid}")]for cid,name,n in rows];kb.append([B("⬅️ Back",callback_data="a_cats")])
+   await qq.edit_message_text("🗑️ Tap category wey you wan remove:",reply_markup=M(kb))
+  elif d.startswith("a_delcat:"):
+   if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
+   cid=int(d.split(":")[1]);r=q("SELECT c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)WHERE c.id=%s GROUP BY c.id",(cid,),1)
+   if not r:await qq.edit_message_text("❌ Category no dey again.",reply_markup=M([[B("⬅️ Back",callback_data="a_removecats")]]));return
+   if r[1]:await qq.edit_message_text(f"⚠️ {r[0]} still get {r[1]} title(s).\nRemove/move those titles first.",reply_markup=M([[B("⬅️ Back",callback_data="a_removecats")]]));return
+   kb=[[B("✅ Yes, Remove",callback_data=f"a_delcat_yes:{cid}")],[B("⬅️ Back",callback_data="a_removecats")]]
+   await qq.edit_message_text(f"🗑️ Remove {r[0]}?",reply_markup=M(kb))
+  elif d.startswith("a_delcat_yes:"):
+   if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
+   cid=int(d.split(":")[1]);q("DELETE FROM log_categories WHERE id=%s",(cid,))
+   await qq.edit_message_text("✅ Category removed.",reply_markup=M([[B("⬅️ Back",callback_data="a_cats")]]))
  elif d=="a_broadcast":ctx.user_data["await"]="a_broadcast";await qq.edit_message_text("📢 Send broadcast:",reply_markup=M(nav("admin")))
+  
 async def approve_cmd(up,ctx):
  if is_super(up.effective_user)and ctx.args and ctx.args[0].isdigit():uid=int(ctx.args[0]);q("UPDATE vendors SET status='approved',role='vendor'WHERE user_id=%s",(uid,));CACHE.pop(f"role:{uid}",None);await ctx.bot.send_message(uid,"✅ Vendor approved.");await up.message.reply_text("✅ Vendor approved.")
 async def coadmin_cmd(up,ctx):

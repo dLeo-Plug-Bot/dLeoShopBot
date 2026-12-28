@@ -463,7 +463,7 @@ async def cb(up,ctx):
   rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
   if search:rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-  kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]]
+  kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({'API' if src=='api' else n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n,src in rows[page*per:(page+1)*per]]
   kb.append([B("Search 🔍",callback_data="search_log")]);kb+=nav(None,page,total,"logs")
   await qq.edit_message_text(f"Buy Logs🪵\nChoose one:\nPage {page+1}/{total}",reply_markup=M(kb))
  elif d=="search_log":ctx.user_data["await"]="search_log";await qq.edit_message_text("Search 🔍\nSend log name:",reply_markup=M(nav("logs:0")))

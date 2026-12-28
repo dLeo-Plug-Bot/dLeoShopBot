@@ -497,6 +497,10 @@ async def cb(up,ctx):
    kb=[[B(name,callback_data=f"v_addcat:{cid}")]for cid,name in rows];kb+=nav("vendor")
    ctx.user_data.pop("await",None);ctx.user_data.pop("addlog",None)
    await qq.edit_message_text("🪵 Add Log Stock\n\nChoose category:",reply_markup=M(kb))
+ elif d.startswith("v_addcat:"):
+  r=q("SELECT name FROM log_categories WHERE id=%s",(d.split(":",1)[1],),1)
+  if role(u) not in ("super","coadmin","vendor") or not r:await qq.edit_message_text("❌ Category not available.",reply_markup=M(nav("vendor")));return
+  ctx.user_data["addlog"]={"category":r[0]};ctx.user_data["await"]="v_add_title";await qq.edit_message_text(f"🪵 Category: {r[0]}\n\nSend log title:",reply_markup=M(nav("vendor")))
  elif d.startswith("v_my_logs"):
   page=int(d.split(":")[1])if":"in d else 0;rows=q("SELECT p.id,p.category,p.title,p.price,COALESCE(p.status,'active'),COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'WHERE p.vendor_id=%s GROUP BY p.id ORDER BY p.id DESC",(u.id,))
   search=ctx.user_data.get("my_log_search","")

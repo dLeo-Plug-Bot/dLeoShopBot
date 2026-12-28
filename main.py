@@ -329,7 +329,7 @@ async def admin_home(qq):
  [B("Manage Vendors 🏪",callback_data="m_vendors:0"),B("Pending Payouts 💸",callback_data="payouts:0")],
  [B("Bulk Price 📝",callback_data="a_bulk_price"),B("Bulk Balance 💰",callback_data="a_bulk_bal")],
  [B("Set Rates 💲",callback_data="a_rates"),B("Stats 📊",callback_data="a_stats")],
- [B("Sales History 🧾",callback_data="a_sales"),B("Add Log 🪵",callback_data="a_add_log")],
+ [B("Sales History 🧾",callback_data="a_sales"),B("Manage Categories 🗂️",callback_data="a_cats")],
  [B("My Logs 📋",callback_data="vendor"),B("Broadcast 📢",callback_data="a_broadcast")]]+nav(None)))
 async def manage_list(qq,ctx,kind,page):
  if kind=="users":rows=q("SELECT user_id,username,balance FROM users ORDER BY user_id DESC");items=[(r[0],f"@{r[1]} ({r[0]}) ₦{r[2]or 0:,}")for r in rows];title,detail="👥 Manage Users","m_user"

@@ -628,7 +628,7 @@ async def msg(up,ctx):
   if sid:send(sid,f"🏦 Co-Admin Bank\nPayout ID: {pend[0]}\n{pend[1]}\nEarning: ₦{pend[2]:,}\nCo-Admin: @{u.username} ({u.id})\n{text}",{"inline_keyboard":[[{"text":"Mark as Paid ✅","callback_data":f"paid:{pend[0]}"}]]})
   await up.message.reply_text("✅ Bank details sent to super admin.");return
  aw=ctx.user_data.pop("await",None)
-if aw=="a_addcat_name":
+ if aw=="a_addcat_name":
   name=text.strip()
   if role(u)!="super":await up.message.reply_text("❌ Only super admin can add categories.");return
   if not name or len(name)>50:ctx.user_data["await"]="a_addcat_name";await up.message.reply_text("Send a valid category name (max 50 characters):");return

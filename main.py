@@ -490,7 +490,7 @@ async def cb(up,ctx):
   ctx.user_data.update(apply={});ctx.user_data["await"]="e_name"
   cur=f"Current:\nName: {r[0]}\nWhatsApp: {r[1]}\nCalling: {r[2]}\nBank: {r[3]}\nAccount Number: {r[4]}\nAccount Name: {r[5]}\n\n"if r else""
   await qq.edit_message_text(f"🏦 Edit Details\n\n{cur}Send your name:",reply_markup=M(nav("vendor")))
-  elif d=="v_add":
+ elif d=="v_add":
    if role(u) not in ("super","coadmin","vendor"):await qq.edit_message_text("❌ Only vendors and admins can add logs.",reply_markup=M(nav(None)));return
    rows=q("SELECT id,name FROM log_categories ORDER BY name")
    if not rows:await qq.edit_message_text("❌ No categories available yet.",reply_markup=M(nav("vendor")));return

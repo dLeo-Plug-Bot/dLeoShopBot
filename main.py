@@ -191,6 +191,24 @@ def plat_of(s):
   if p.lower()in t:return p
  return"Other"
 def bprice(rate,qty):return max(50,math.ceil(rate/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty)) 
+def sujan(method,path,**kw):
+ try:
+  r=requests.request(method,f"{SUJAN_URL}{path}",headers=SH_S,timeout=20,**kw);print("SUJAN",method,path,r.status_code,r.text[:200],flush=True);return r.json()if r.text else{}
+ except Exception as e:print("SUJAN ERR",method,path,repr(e),flush=True);return{}
+def sujan_products():
+ d=sujan("GET","/products");return d.get("products")or d.get("data")if isinstance(d,dict)else d
+def sujan_balance():
+ d=sujan("GET","/balance");return float(d.get("balance",0))if isinstance(d,dict)else 0
+def sujan_buy(pid,qty=1,ref=None):
+ body={"product_id":pid,"quantity":qty}
+ if ref:body["reference"]=ref
+ d=sujan("POST","/orders",json=body)
+ logs=d.get("logs")or d.get("accounts")or(d.get("data",{}).get("logs")if isinstance(d.get("data"),dict)else None)
+ if not logs:
+  one=d.get("log")or d.get("account")or(d.get("data",{}).get("log")if isinstance(d.get("data"),dict)else None)
+  if one:logs=[one]
+ if not logs and isinstance(d.get("data"),list):logs=d["data"]
+ return d,logs or[]
 async def poll_num(ctx,oid,chat=None,mid=None):
  codes=[];last=0
  for _ in range(120):

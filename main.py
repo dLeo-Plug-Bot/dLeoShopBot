@@ -459,8 +459,8 @@ async def cb(up,ctx):
   await qq.edit_message_text("🚀 My Boost\n\n"+"\n\n".join([f"Order ID: {a}\n{b[:40]} x{c:,} ₦{p:,}\nStatus: {s}"for a,b,c,p,s in rows]or["No boost orders yet."]),reply_markup=M(nav("wallet")))
  elif d.startswith("logs"):
   page=int(d.split(":")[1])if":"in d else 0
-  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
-  rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
+  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id),COALESCE(p.source,'vendor')FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE (p.vendor_id IS NOT NULL OR COALESCE(p.source,'vendor')='api') AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
+  rows=[r for r in rows if r[4]>0 or r[5]=='api']
   if search:rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
   kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({'API' if src=='api' else n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n,src in rows[page*per:(page+1)*per]]

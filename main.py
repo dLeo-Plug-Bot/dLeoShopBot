@@ -651,6 +651,19 @@ async def msg(up,ctx):
   except:price=0
   if price<=0 or price>10000000:ctx.user_data["await"]="v_add_price";await up.message.reply_text("Send a valid price, numbers only (e.g. 5000):");return
   dlog["price"]=price;ctx.user_data["addlog"]=dlog;ctx.user_data["await"]="v_add_stock";await up.message.reply_text(f"🪵 {dlog['category']} | {dlog['title']}\n💰 ₦{price:,} per log\n\nSend stock quantity (e.g. 20):",reply_markup=M(nav("vendor")));return
+ if aw=="v_add_stock":
+   dlog=ctx.user_data.get("addlog") or {};qty=int(re.sub(r"[^0-9]","",text)or 0)
+   if not dlog:await up.message.reply_text("❌ Start again from Add Log Stock.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add")]]+nav(None)));return
+   if qty<=0 or qty>500:ctx.user_data["await"]="v_add_stock";await up.message.reply_text("Send valid stock quantity (1-500, e.g. 20):");return
+   dlog["qty"]=qty;ctx.user_data["addlog"]=dlog;ctx.user_data["await"]="v_add_backends";await up.message.reply_text(f"🪵 {dlog['category']} | {dlog['title']}\n💰 ₦{dlog['price']:,} per log\n📦 Quantity: {qty}\n\nSend {qty} backend log(s), one per line:",reply_markup=M(nav("vendor")));return
+ if aw=="v_add_backends":
+   dlog=ctx.user_data.get("addlog") or {};backends=[x.strip() for x in text.splitlines() if x.strip()]
+   if not dlog:await up.message.reply_text("❌ Start again from Add Log Stock.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add")]]+nav(None)));return
+   if len(backends)!=dlog.get("qty"):ctx.user_data["await"]="v_add_backends";await up.message.reply_text(f"❌ You send {len(backends)}, but quantity na {dlog.get('qty')}. Send exactly {dlog.get('qty')} backend log(s), one per line:");return
+   pid=q("INSERT INTO log_products(category,title,price,vendor_id,status)VALUES(%s,%s,%s,%s,'active')RETURNING id",(dlog["category"],dlog["title"],dlog["price"],u.id),1)[0]
+   for line in backends:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
+   ctx.user_data.pop("addlog",None);ctx.user_data.pop("await",None)
+   await up.message.reply_text(f"✅ Log added.\n{dlog['category']} | {dlog['title']} | ₦{dlog['price']:,}\nBackend: {len(backends)}",reply_markup=home_kb(u));return
  if aw=="search_country":await show_countries(up.message,ctx,0,text);return
  if aw=="search_product":await show_products(up.message,ctx,ctx.user_data.get("country","usa"),0,text);return
  if aw=="search_log":ctx.user_data["log_search"]=text;await up.message.reply_text("Search 🔍 ready:",reply_markup=M([[B("Buy Logs🪵",callback_data="logs:0")]]+nav(None)));return

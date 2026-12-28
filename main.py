@@ -628,6 +628,13 @@ async def msg(up,ctx):
   if sid:send(sid,f"🏦 Co-Admin Bank\nPayout ID: {pend[0]}\n{pend[1]}\nEarning: ₦{pend[2]:,}\nCo-Admin: @{u.username} ({u.id})\n{text}",{"inline_keyboard":[[{"text":"Mark as Paid ✅","callback_data":f"paid:{pend[0]}"}]]})
   await up.message.reply_text("✅ Bank details sent to super admin.");return
  aw=ctx.user_data.pop("await",None)
+if aw=="a_addcat_name":
+  name=text.strip()
+  if role(u)!="super":await up.message.reply_text("❌ Only super admin can add categories.");return
+  if not name or len(name)>50:ctx.user_data["await"]="a_addcat_name";await up.message.reply_text("Send a valid category name (max 50 characters):");return
+  if q("SELECT id FROM log_categories WHERE lower(name)=lower(%s)",(name,),1):await up.message.reply_text(f"⚠️ Category already exists: {name}",reply_markup=M([[B("Manage Categories 🗂️",callback_data="a_cats")]]+nav(None)));return
+  q("INSERT INTO log_categories(name)VALUES(%s)",(name,))
+  await up.message.reply_text(f"✅ Category added: {name}",reply_markup=M([[B("Manage Categories 🗂️",callback_data="a_cats")]]+nav(None)));return
  if aw=="search_country":await show_countries(up.message,ctx,0,text);return
  if aw=="search_product":await show_products(up.message,ctx,ctx.user_data.get("country","usa"),0,text);return
  if aw=="search_log":ctx.user_data["log_search"]=text;await up.message.reply_text("Search 🔍 ready:",reply_markup=M([[B("Buy Logs🪵",callback_data="logs:0")]]+nav(None)));return

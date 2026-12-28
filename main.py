@@ -61,7 +61,7 @@ def init():
  "CREATE TABLE IF NOT EXISTS payouts(id SERIAL PRIMARY KEY,owner_id BIGINT,role TEXT,order_details TEXT,sale_price BIGINT,percent INT,amount BIGINT,status TEXT,due_at TEXT,bank_details TEXT,created_at TEXT)",
  "CREATE TABLE IF NOT EXISTS category_status(owner_id BIGINT,category TEXT,status TEXT,PRIMARY KEY(owner_id,category))"]
  cols={"users":"username TEXT,balance BIGINT DEFAULT 0,spent BIGINT DEFAULT 0,ref_by BIGINT,ref_paid BOOLEAN DEFAULT FALSE,banned BOOLEAN DEFAULT FALSE,restricted BOOLEAN DEFAULT FALSE",
- "settings":"value TEXT","number_prices":"price BIGINT","payments":"user_id BIGINT,amount BIGINT,status TEXT",
+ "settings":"value TEXT","number_prices":"country TEXT,platform TEXT,server TEXT,price BIGINT","payments":"user_id BIGINT,amount BIGINT,status TEXT",
  "transactions":"user_id BIGINT,amount BIGINT,type TEXT,note TEXT,created_at TEXT",
  "number_orders":"user_id BIGINT,number_title TEXT,phone TEXT,price BIGINT,status TEXT,external_id TEXT,code TEXT,created_at TEXT",
  "boost_orders":"user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT,refunded BOOLEAN DEFAULT FALSE",

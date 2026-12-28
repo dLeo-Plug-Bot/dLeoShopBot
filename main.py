@@ -441,20 +441,20 @@ async def cb(up,ctx):
   rows=q("SELECT external_id,title,qty,price,status FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 15",(u.id,))
   await qq.edit_message_text("🚀 My Boost\n\n"+"\n\n".join([f"Order ID: {a}\n{b[:40]} x{c:,} ₦{p:,}\nStatus: {s}"for a,b,c,p,s in rows]or["No boost orders yet."]),reply_markup=M(nav("wallet")))
   elif d.startswith("logs"):
-  page=int(d.split(":")[1])if":"in d else 0
-  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
-  rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
-  if search:
-   rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
-   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-   kb=[[B(f"{t[:30]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]]
-   kb.append([B("Clear Search ❌",callback_data="clear_log_search")]);kb+=nav(None,page,total,"logs")
-   await qq.edit_message_text(f"Buy Logs🪵\nSearch: {search}\nPage {page+1}/{total}",reply_markup=M(kb));return
-  cats={}
-  for pid,c,t,p,n in rows:cats[c]=cats.get(c,0)+n
-  kb=[[B(f"{c} ({n})",callback_data=f"logcat:{c}")]for c,n in cats.items()]
-  kb.append([B("Search 🔍",callback_data="search_log")])
-  await qq.edit_message_text("Buy Logs🪵\nSelect category:",reply_markup=M(kb))
+   page=int(d.split(":")[1])if":"in d else 0
+   rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
+   rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
+   if search:
+    rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
+    per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
+    kb=[[B(f"{t[:30]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]]
+    kb.append([B("Clear Search ❌",callback_data="clear_log_search")]);kb+=nav(None,page,total,"logs")
+    await qq.edit_message_text(f"Buy Logs🪵\nSearch: {search}\nPage {page+1}/{total}",reply_markup=M(kb));return
+   cats={}
+   for pid,c,t,p,n in rows:cats[c]=cats.get(c,0)+n
+   kb=[[B(f"{c} ({n})",callback_data=f"logcat:{c}")]for c,n in cats.items()]
+   kb.append([B("Search 🔍",callback_data="search_log")])
+   await qq.edit_message_text("Buy Logs🪵\nSelect category:",reply_markup=M(kb))
  elif d=="clear_log_search":ctx.user_data["log_search"]="";await qq.edit_message_text("Search cleared ✅",reply_markup=M([[B("Buy Logs 🪵",callback_data="logs:0")]]))
  elif d.startswith("logcat:"):
   cat=d.split(":",1)[1]

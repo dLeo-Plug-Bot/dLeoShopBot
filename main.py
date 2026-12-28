@@ -14,8 +14,6 @@ SUPER=env("SUPER_ADMIN_USERNAME","SUPER_ADMIN",d="hardesoy3").replace("@","").lo
 SIM=env("FIVESIM_API_URL",d="https://5sim.net/v1").rstrip("/")
 if not SIM.endswith("/v1"):SIM+="/v1"
 SIMK=env("FIVESIM_API_KEY");GLOBE=env("GLOBERBOOST_API_URL",d="https://globerboost.com/api/v2");GLOBEK=env("GLOBERBOOST_API_KEY")
-SUJAN=env("SUJAN_API_KEY");SUJAN_URL=env("SUJAN_API_URL",d="https://api.sujanlogsmarketplace.com/v1").rstrip("/")
-SH_S={"Authorization":f"Bearer {SUJAN}","Content-Type":"application/json","Accept":"application/json"}
 SH={"Authorization":f"Bearer {SIMK}","Accept":"application/json"};CACHE={};LOCKS=set();LOW=set();UCACHE={};DBLOCAL=threading.local()
 PIN_C=["usa","england","canada","australia","germany","france","netherlands","spain","italy","india","nigeria","brazil","indonesia","philippines","vietnam","russia","ukraine","poland","turkey","mexico","ghana","kenya","southafrica"]
 PIN_P=["whatsapp","telegram","facebook","instagram","google","signal","gmail","youtube","tiktok","twitter","discord","snapchat","microsoft","apple","amazon","netflix","paypal","binance","uber","linkedin","spotify"]
@@ -67,7 +65,7 @@ def init():
  "transactions":"user_id BIGINT,amount BIGINT,type TEXT,note TEXT,created_at TEXT",
  "number_orders":"user_id BIGINT,number_title TEXT,phone TEXT,price BIGINT,status TEXT,external_id TEXT,code TEXT,created_at TEXT",
  "boost_orders":"user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT,refunded BOOLEAN DEFAULT FALSE",
- "log_products":"category TEXT,title TEXT,price BIGINT,vendor_id BIGINT,status TEXT DEFAULT 'active',source TEXT DEFAULT 'vendor',api_product_id TEXT",
+ "log_products":"category TEXT,title TEXT,price BIGINT,vendor_id BIGINT,status TEXT DEFAULT 'active'",
  "log_stock":"product_id INT,details TEXT,status TEXT DEFAULT 'available',buyer_id BIGINT",
  "vendors":"username TEXT,status TEXT,role TEXT DEFAULT 'vendor',full_name TEXT,whatsapp_number TEXT,calling_number TEXT,bank_name TEXT,account_number TEXT,account_name TEXT",
  "support_map":"user_id BIGINT",
@@ -191,24 +189,6 @@ def plat_of(s):
   if p.lower()in t:return p
  return"Other"
 def bprice(rate,qty):return max(50,math.ceil(rate/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty)) 
-def sujan(method,path,**kw):
- try:
-  r=requests.request(method,f"{SUJAN_URL}{path}",headers=SH_S,timeout=20,**kw);print("SUJAN",method,path,r.status_code,r.text[:200],flush=True);return r.json()if r.text else{}
- except Exception as e:print("SUJAN ERR",method,path,repr(e),flush=True);return{}
-def sujan_products():
- d=sujan("GET","/products");return d.get("products")or d.get("data")if isinstance(d,dict)else d
-def sujan_balance():
- d=sujan("GET","/balance");return float(d.get("balance",0))if isinstance(d,dict)else 0
-def sujan_buy(pid,qty=1,ref=None):
- body={"product_id":pid,"quantity":qty}
- if ref:body["reference"]=ref
- d=sujan("POST","/orders",json=body)
- logs=d.get("logs")or d.get("accounts")or(d.get("data",{}).get("logs")if isinstance(d.get("data"),dict)else None)
- if not logs:
-  one=d.get("log")or d.get("account")or(d.get("data",{}).get("log")if isinstance(d.get("data"),dict)else None)
-  if one:logs=[one]
- if not logs and isinstance(d.get("data"),list):logs=d["data"]
- return d,logs or[]
 async def poll_num(ctx,oid,chat=None,mid=None):
  codes=[];last=0
  for _ in range(120):
@@ -459,11 +439,11 @@ async def cb(up,ctx):
   await qq.edit_message_text("🚀 My Boost\n\n"+"\n\n".join([f"Order ID: {a}\n{b[:40]} x{c:,} ₦{p:,}\nStatus: {s}"for a,b,c,p,s in rows]or["No boost orders yet."]),reply_markup=M(nav("wallet")))
  elif d.startswith("logs"):
   page=int(d.split(":")[1])if":"in d else 0
-  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id),COALESCE(p.source,'vendor')FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE (p.vendor_id IS NOT NULL OR COALESCE(p.source,'vendor')='api') AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
-  rows=[r for r in rows if r[4]>0 or r[5]=='api']
+  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id IS NOT NULL AND COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'GROUP BY p.id ORDER BY p.id DESC")
+  rows=[r for r in rows if r[4]>0];search=ctx.user_data.get("log_search","")
   if search:rows=[r for r in rows if search.lower()in(str(r[1])+" "+str(r[2])).lower()]
   per=10;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1))
-  kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({'API' if src=='api' else n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n,src in rows[page*per:(page+1)*per]]
+  kb=[[B(f"{c} | {t[:25]} - ₦{p:,} ({n})",callback_data=f"buylog:{pid}")]for pid,c,t,p,n in rows[page*per:(page+1)*per]]
   kb.append([B("Search 🔍",callback_data="search_log")]);kb+=nav(None,page,total,"logs")
   await qq.edit_message_text(f"Buy Logs🪵\nChoose one:\nPage {page+1}/{total}",reply_markup=M(kb))
  elif d=="search_log":ctx.user_data["await"]="search_log";await qq.edit_message_text("Search 🔍\nSend log name:",reply_markup=M(nav("logs:0")))

@@ -903,96 +903,96 @@ def web_buy(pid):
   if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
  return f"<meta name=viewport content='width=device-width,initial-scale=1'><h2>✅ Log Purchased</h2><p>{html.escape(r[0])} | {html.escape(r[1])}</p><p>Price: ₦{r[2]:,}</p><pre style='white-space:pre-wrap'>{html.escape(stock[1])}</pre><a href='/'>Back to shop</a>"
  def web_poll_num(oid):
- codes=[]
- for _ in range(120):
-  time.sleep(10);r=q("SELECT user_id,number_title,phone,price,status,external_id,created_at,code FROM number_orders WHERE id=%s",(oid,),1)
+  codes=[]
+  for _ in range(120):
+    time.sleep(10);r=q("SELECT user_id,number_title,phone,price,status,external_id,created_at,code FROM number_orders WHERE id=%s",(oid,),1)
+    if not r or r[4]in("cancelled","completed","expired"):return
+    try:
+      d=requests.get(f"{SIM}/user/check/{r[5]}",headers=SH,timeout=15).json()
+      for sms in d.get("sms")or[]:
+        code=str(sms.get("code")or sms.get("text")or"").strip()
+        if code and code not in codes:
+          codes.append(code);q("UPDATE number_orders SET code=%s WHERE id=%s",(", ".join(codes),oid));send(r[0],f"✅ Code Received\n\n{r[1]}\nNumber: {r[2]}\nCode: {code}\n⏳ Time Left: {left(r[6])}")
+      if str(d.get("status","")).upper()in("CANCELED","CANCELLED","TIMEOUT","BANNED","FINISHED"):break
+    except Exception as e:print("WEB POLL NUM",repr(e),flush=True)
+  r=q("SELECT user_id,number_title,phone,price,status,external_id,code FROM number_orders WHERE id=%s",(oid,),1)
   if not r or r[4]in("cancelled","completed","expired"):return
-  try:
-   d=requests.get(f"{SIM}/user/check/{r[5]}",headers=SH,timeout=15).json()
-   for sms in d.get("sms")or[]:
-    code=str(sms.get("code")or sms.get("text")or"").strip()
-    if code and code not in codes:
-     codes.append(code);q("UPDATE number_orders SET code=%s WHERE id=%s",(", ".join(codes),oid));send(r[0],f"✅ Code Received\n\n{r[1]}\nNumber: {r[2]}\nCode: {code}\n⏳ Time Left: {left(r[6])}")
-   if str(d.get("status","")).upper()in("CANCELED","CANCELLED","TIMEOUT","BANNED","FINISHED"):break
-  except Exception as e:print("WEB POLL NUM",repr(e),flush=True)
- r=q("SELECT user_id,number_title,phone,price,status,external_id,code FROM number_orders WHERE id=%s",(oid,),1)
- if not r or r[4]in("cancelled","completed","expired"):return
- codes=codes or([r[6]]if r[6]else[])
- try:requests.get(f"{SIM}/user/{'finish'if codes else'cancel'}/{r[5]}",headers=SH,timeout=15)
- except:pass
- if codes:q("UPDATE number_orders SET status='completed',code=%s WHERE id=%s",(", ".join(codes),oid))
- else:credit(r[0],r[3],"Number refund");q("UPDATE number_orders SET status='expired'WHERE id=%s",(oid,));send(r[0],f"❌ Number expired. ₦{r[3]:,} refunded.")
+  codes=codes or([r[6]]if r[6]else[])
+  try:requests.get(f"{SIM}/user/{'finish'if codes else'cancel'}/{r[5]}",headers=SH,timeout=15)
+  except:pass
+  if codes:q("UPDATE number_orders SET status='completed',code=%s WHERE id=%s",(", ".join(codes),oid))
+  else:credit(r[0],r[3],"Number refund");q("UPDATE number_orders SET status='expired'WHERE id=%s",(oid,));send(r[0],f"❌ Number expired. ₦{r[3]:,} refunded.")
 @web.route("/numbers")
 def web_numbers():
- uid=web_uid()
- if not uid:return login_page()
- s=request.args.get("q","").strip().lower();cs=[c for c in countries()if not s or s in label(c).lower()or s in c]
- h=f"<h1>Buy Numbers</h1><p class=sub>Choose country. Real numbers, live prices.</p><form><input name=q value='{esc(s)}' placeholder='Search country...'></form><a class=list href='/my-numbers'><b>My Numbers</b><div class=muted>View codes and active orders</div></a><div class=grid>"
- for c in cs[:80]:h+=f"<a class=card href='/numbers/{esc(c)}'><span class=tag>Country</span><h3>{esc(label(c))}</h3><div class=muted>Tap to choose platform</div></a>"
- return page(uid,"Numbers","numbers",h+"</div>")
+  uid=web_uid()
+  if not uid:return login_page()
+  s=request.args.get("q","").strip().lower();cs=[c for c in countries()if not s or s in label(c).lower()or s in c]
+  h=f"<h1>Buy Numbers</h1><p class=sub>Choose country. Real numbers, live prices.</p><form><input name=q value='{esc(s)}' placeholder='Search country...'></form><a class=list href='/my-numbers'><b>My Numbers</b><div class=muted>View codes and active orders</div></a><div class=grid>"
+  for c in cs[:80]:h+=f"<a class=card href='/numbers/{esc(c)}'><span class=tag>Country</span><h3>{esc(label(c))}</h3><div class=muted>Tap to choose platform</div></a>"
+  return page(uid,"Numbers","numbers",h+"</div>")
 @web.route("/numbers/<country>")
 def web_number_products(country):
- uid=web_uid()
- if not uid:return login_page()
- s=request.args.get("q","").strip().lower();ps=[p for p in products(country)if not s or s in label(p).lower()or s in p]
- h=f"<h1>{esc(label(country))}</h1><p class=sub>Choose platform.</p><form><input name=q value='{esc(s)}' placeholder='Search platform...'></form><div class=grid>"
- for p in ps[:80]:h+=f"<a class=card href='/numbers/{esc(country)}/{esc(p)}'><span class=tag>Platform</span><h3>{esc(label(p))}</h3><div class=muted>See live servers and prices</div></a>"
- return page(uid,"Numbers","numbers",h+"</div>")
+  uid=web_uid()
+  if not uid:return login_page()
+  s=request.args.get("q","").strip().lower();ps=[p for p in products(country)if not s or s in label(p).lower()or s in p]
+  h=f"<h1>{esc(label(country))}</h1><p class=sub>Choose platform.</p><form><input name=q value='{esc(s)}' placeholder='Search platform...'></form><div class=grid>"
+  for p in ps[:80]:h+=f"<a class=card href='/numbers/{esc(country)}/{esc(p)}'><span class=tag>Platform</span><h3>{esc(label(p))}</h3><div class=muted>See live servers and prices</div></a>"
+  return page(uid,"Numbers","numbers",h+"</div>")
 @web.route("/numbers/<country>/<product>")
 def web_number_opts(country,product):
- uid=web_uid()
- if not uid:return login_page()
- opts,ops=num_opts(country,product);h=f"<h1>{esc(label(country))} {esc(label(product))}</h1><p class=sub>Balance ₦{bal(uid)[0]:,}. Choose server.</p>"
- if not opts:h+="<div class=card>Not available right now. Try another country or platform.</div>"
- for i,(server,price)in enumerate(opts):
-  h+=f"<div class=card style='margin:10px 0'><div class=row><div><span class=tag>{esc(server)}</span><div class=price>₦{price:,}</div></div></div><form method=post action='/numbers/buy' onsubmit=\"return confirm('Buy this number for ₦{price:,}?')\"><input type=hidden name=country value='{esc(country)}'><input type=hidden name=product value='{esc(product)}'><input type=hidden name=idx value='{i}'><button class=btn>Buy Number</button></form></div>"
- return page(uid,"Numbers","numbers",h)
+  uid=web_uid()
+  if not uid:return login_page()
+  opts,ops=num_opts(country,product);h=f"<h1>{esc(label(country))} {esc(label(product))}</h1><p class=sub>Balance ₦{bal(uid)[0]:,}. Choose server.</p>"
+  if not opts:h+="<div class=card>Not available right now. Try another country or platform.</div>"
+  for i,(server,price)in enumerate(opts):
+    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(server)}</span><div class=price>₦{price:,}</div><form method=post action='/numbers/buy' onsubmit=\"return confirm('Buy this number for ₦{price:,}?')\"><input type=hidden name=country value='{esc(country)}'><input type=hidden name=product value='{esc(product)}'><input type=hidden name=idx value='{i}'><button class=btn>Buy Number</button></form></div>"
+  return page(uid,"Numbers","numbers",h)
 @web.route("/numbers/buy",methods=["POST"])
 def web_number_buy():
- uid=web_uid()
- if not uid:return redirect("/")
- banned,restricted=flags(uid)
- if banned:return page(uid,"Numbers","numbers","<div class=card>🚫 Account banned.</div>")
- if restricted:return page(uid,"Numbers","numbers",f"<div class=card>🚫 Restricted. Time left: {esc(restrict_left(uid))}</div>")
- country,product,idx=request.form.get("country",""),request.form.get("product",""),int(request.form.get("idx",0))
- opts,ops=num_opts(country,product)
- if idx>=len(opts):return page(uid,"Numbers","numbers","<div class=card>❌ Server unavailable. <a href='/numbers'>Try again</a></div>")
- price=opts[idx][1]
- if bal(uid)[0]<price:return page(uid,"Numbers","numbers",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
- op=ops[idx]if idx<len(ops)else"any"
- if not ops:
-  allops=prices(country,product);op=allops[min(idx,len(allops)-1)][1]if allops else"any"
- r=requests.get(f"{SIM}/user/buy/activation/{country}/{op}/{product}",headers=SH,timeout=20);res=r.json()if r.text else{}
- if r.status_code!=200 or not res.get("phone"):return page(uid,"Numbers","numbers","<div class=card>❌ Number unavailable. Try another server.<a class=btn href='/numbers'>Back to Numbers</a></div>")
- sid=str(res["id"])
- if not debit(uid,price,f"{country} {product}"):
-  requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=15);return page(uid,"Numbers","numbers","<div class=card>❌ Insufficient balance.</div>")
- created=now();oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at)VALUES(%s,%s,%s,%s,'active',%s,%s)RETURNING id",(uid,f"{label(country)} {label(product)}",res["phone"],price,sid,created),1)[0]
- threading.Thread(target=web_poll_num,args=(oid,),daemon=True).start()
- sup=super_id()
- if sup:send(sup,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {uid} [Website]")
- return redirect("/my-numbers")
+  uid=web_uid()
+  if not uid:return redirect("/")
+  banned,restricted=flags(uid)
+  if banned:return page(uid,"Numbers","numbers","<div class=card>🚫 Account banned.</div>")
+  if restricted:return page(uid,"Numbers","numbers",f"<div class=card>🚫 Restricted. Time left: {esc(restrict_left(uid))}</div>")
+  country,product,idx=request.form.get("country",""),request.form.get("product",""),int(request.form.get("idx",0))
+  opts,ops=num_opts(country,product)
+  if idx>=len(opts):return page(uid,"Numbers","numbers","<div class=card>❌ Server unavailable. <a href='/numbers'>Try again</a></div>")
+  price=opts[idx][1]
+  if bal(uid)[0]<price:return page(uid,"Numbers","numbers",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
+  op=ops[idx]if idx<len(ops)else"any"
+  if not ops:
+    allops=prices(country,product);op=allops[min(idx,len(allops)-1)][1]if allops else"any"
+  r=requests.get(f"{SIM}/user/buy/activation/{country}/{op}/{product}",headers=SH,timeout=20);res=r.json()if r.text else{}
+  if r.status_code!=200 or not res.get("phone"):return page(uid,"Numbers","numbers","<div class=card>❌ Number unavailable. Try another server.<a class=btn href='/numbers'>Back to Numbers</a></div>")
+  sid=str(res["id"])
+  if not debit(uid,price,f"{country} {product}"):
+    requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=15);return page(uid,"Numbers","numbers","<div class=card>❌ Insufficient balance.</div>")
+  created=now();oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at)VALUES(%s,%s,%s,%s,'active',%s,%s)RETURNING id",(uid,f"{label(country)} {label(product)}",res["phone"],price,sid,created),1)[0]
+  threading.Thread(target=web_poll_num,args=(oid,),daemon=True).start()
+  sup=super_id()
+  if sup:send(sup,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {uid} [Website]")
+  return redirect("/my-numbers")
 @web.route("/my-numbers")
 def web_my_numbers():
- uid=web_uid()
- if not uid:return login_page()
- rows=q("SELECT external_id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
- h="<h1>My Numbers</h1><p class=sub>Codes update automatically. Refresh this page.</p><meta http-equiv=refresh content=15>"
- if not rows:h+="<div class=card>No numbers yet.<a class=btn href='/numbers'>Buy Number</a></div>"
- for sid,title,phone,price,status,code,created in rows:
-  cancel=f"<form method=post action='/numbers/cancel/{esc(sid)}' onsubmit=\"return confirm('Cancel and refund?')\"><button class='btn btn2'>Cancel Number</button></form>"if status=="active"and not code else""
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><div class=price>{esc(phone)}</div><p class=muted>Order {esc(sid)} • ₦{price:,} • Time left {left(created)if status=='active'else'00:00'}</p><pre>Code: {esc(code or'waiting...')}</pre>{cancel}</div>"
- return page(uid,"My Numbers","numbers",h)
+  uid=web_uid()
+  if not uid:return login_page()
+  rows=q("SELECT external_id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+  h="<h1>My Numbers</h1><p class=sub>Codes update automatically. Refresh this page.</p><meta http-equiv=refresh content=15>"
+  if not rows:h+="<div class=card>No numbers yet.<a class=btn href='/numbers'>Buy Number</a></div>"
+  for sid,title,phone,price,status,code,created in rows:
+    cancel=f"<form method=post action='/numbers/cancel/{esc(sid)}' onsubmit=\"return confirm('Cancel and refund?')\"><button class='btn btn2'>Cancel Number</button></form>"if status=="active"and not code else""
+    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><div class=price>{esc(phone)}</div><p class=muted>Order {esc(sid)} • ₦{price:,} • Time left {left(created)if status=='active'else'00:00'}</p><pre>Code: {esc(code or'waiting...')}</pre>{cancel}</div>"
+  return page(uid,"My Numbers","numbers",h)
 @web.route("/numbers/cancel/<sid>",methods=["POST"])
 def web_number_cancel(sid):
- uid=web_uid()
- if not uid:return redirect("/")
- row=q("SELECT price,status,code FROM number_orders WHERE external_id=%s AND user_id=%s",(sid,uid),1)
- if row and row[1]=="active"and not row[2]:
-  r=requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=20)
-  if r.status_code==200:
-   q("UPDATE number_orders SET status='cancelled'WHERE external_id=%s AND user_id=%s AND status='active'",(sid,uid));credit(uid,row[0],"Refund cancelled number")
- return redirect("/my-numbers")
+  uid=web_uid()
+  if not uid:return redirect("/")
+  row=q("SELECT price,status,code FROM number_orders WHERE external_id=%s AND user_id=%s",(sid,uid),1)
+  if row and row[1]=="active"and not row[2]:
+    r=requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=20)
+    if r.status_code==200:
+      q("UPDATE number_orders SET status='cancelled'WHERE external_id=%s AND user_id=%s AND status='active'",(sid,uid));credit(uid,row[0],"Refund cancelled number")
+  return redirect("/my-numbers")
 @web.route("/paystack/callback")
 def pay_cb():
  ref=request.args.get("reference")or request.args.get("trxref")

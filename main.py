@@ -75,7 +75,7 @@ def init():
  for s in tables:q(s)
  q("INSERT INTO log_categories(name) SELECT DISTINCT category FROM log_products WHERE category IS NOT NULL AND category<>'' ON CONFLICT(name)DO NOTHING")
  for t,cs in cols.items():
- 
+
   for c in cs.split(","):q(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c.strip()}")
  # Recover backend details from old column names
  try:
@@ -128,7 +128,7 @@ def role(u):
  r=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1);v=(r[1] or "vendor")if r and r[0]=="approved"else"user";CACHE[k]=(time.time(),v);return v
 def can(u):return role(u) in("super","coadmin","vendor")
 def super_id():
- r=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1);return r[0] if r else None
+  r=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1);return r[0] if r else None
 def send(uid,text,kb=None):
  try:
   d={"chat_id":uid,"text":text}
@@ -258,7 +258,7 @@ async def poll_boost(ctx,oid):
   except Exception as e:print("POLL BOOST",repr(e),flush=True)
 def verify(ref):
  try:
-  r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
+    r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
   if not r or r[2]=="cancelled":return False
   if r[2]=="success":return True
   d=requests.get(f"https://api.paystack.co/transaction/verify/{ref}",headers={"Authorization":f"Bearer {PAY}"},timeout=15).json()
@@ -388,7 +388,7 @@ async def cb(up,ctx):
   q("UPDATE payouts SET status='paid'WHERE id=%s",(pid,));await qq.edit_message_text(f"✅ Payout Paid\nPayout ID: {pid}\nAmount: ₦{r[1]:,}");send(r[0],f"✅ Payment Done\nPayout ID: {pid}\nAmount: ₦{r[1]:,}")
  elif d.startswith("payouts:"):
   if not is_super(u):await qq.message.reply_text("Only super admin");return
-  page=int(d.split(":")[1]);rows=q("SELECT id,owner_id,role,sale_price,percent,amount,status,due_at FROM payouts WHERE status!='paid'ORDER BY id DESC")
+     page=int(d.split(":")[1]);rows=q("SELECT id,owner_id,role,sale_price,percent,amount,status,due_at FROM payouts WHERE status!='paid'ORDER BY id DESC")
   per=8;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
   lines=[f"Payout ID: {a}\nOwner: {o} ({r})\nSale: ₦{s:,} Earning ({p}%): ₦{amt:,}\nStatus: {st}\nDue: {due}"for a,o,r,s,p,amt,st,due in chunk]
   kb=[[B(f"Mark Payout {a} Paid ✅",callback_data=f"paid:{a}")]for a,*_ in chunk if _[-2]=="ready_to_pay"]
@@ -518,7 +518,7 @@ async def cb(up,ctx):
    if not debit(u.id,r[2],"Log "+str(r[1])):
     q("UPDATE log_stock SET status='available',buyer_id=NULL WHERE id=%s",(stock[0],));await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M(nav("logs:0")));return
    await qq.edit_message_text(f"✅ Log Purchased\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\n\nDetails:\n{stock[1]}",reply_markup=M(nav("logs:0")))
-   owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
+      owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
    if owner and owner[0]and owner[0].lower()==SUPER:await notify(ctx,f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{u.username} ({u.id})")
    else:
     v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
@@ -648,7 +648,7 @@ async def cb(up,ctx):
    kb=[[B("Add Category ➕",callback_data="a_addcat")],[B("Remove Category 🗑️",callback_data="a_removecats")]];kb+=nav("admin")
    txt="🗂️ Manage Categories\n"+"\n".join(f"• {name} ({n})"for cid,name,n in rows)
    await qq.edit_message_text(txt,reply_markup=M(kb))
- elif d=="a_addcat":
+   elif d=="a_addcat":
    if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
    ctx.user_data["await"]="a_addcat_name";await qq.edit_message_text("Send new category name:",reply_markup=M(nav("a_cats")))
  elif d=="a_removecats":
@@ -778,7 +778,7 @@ async def msg(up,ctx):
   if amt<100:await up.message.reply_text("❌ Minimum ₦100.");return
   ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status)VALUES(%s,%s,%s,'pending')",(ref,u.id,amt))
   r=await asyncio.to_thread(requests.post,"https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{u.id}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=20);res=r.json();d=res.get("data") or {}
-  print("PAYSTACK:",res)
+    print("PAYSTACK:",res)
   if res.get("status") and d.get("account_number"):await up.message.reply_text(f"🏦 *Fund ₦{amt:,}*\n\nBank: *{(d.get('bank') or {}).get('name') or d.get('bank_name') or 'Paystack'}*\nAccount Number: `{d['account_number']}`\nAccount Name: *{d.get('account_name','')}*\nAmount: *₦{amt:,}*\n\n⚠️ Transfer exact amount only. This account go expire soon.",parse_mode="Markdown",reply_markup=M([[B("✅ Check Payment",callback_data=f"checkpay:{ref}")]]))
   else:await up.message.reply_text(f"❌ {res.get('message')}")
   return
@@ -858,7 +858,7 @@ def web_login():
 def esc(x):return html.escape(str(x or ""))
 def page(uid,title,active,body):
  b,s=bal(uid)
- nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","⌂","Home"),("numbers","/numbers","▣","Numbers"),("boost","/boost","↗","Boost"),("wallet","/wallet","▤","Wallet"),("profile","/profile","○","Profile")])
+ nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","⌂","Home"),("dashboard","/dashboard","◈","Dashboard"),("numbers","/numbers","▣","Numbers"),("boost","/boost","↗","Boost"),("wallet","/wallet","▤","Wallet"),("support","/support","🎧","Support"),("profile","/profile","○","Profile")])
  css="*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;margin:0;padding:18px 16px 96px}a{color:inherit;text-decoration:none}.top{display:flex;justify-content:space-between;align-items:center;max-width:760px;margin:auto}.logo{font-size:21px;font-weight:900;letter-spacing:.5px}.logo b{color:#ffd54a}.bal{background:#17171f;border:1px solid #2a2a35;padding:9px 13px;border-radius:999px;font-weight:800;color:#ffd54a}.wrap{max-width:760px;margin:auto}h1{font-size:28px;margin:22px 0 6px}.sub{color:#a7a7b3;margin:0 0 18px}.hero{background:linear-gradient(135deg,#ffd54a,#ff9f1a);color:#171200;border-radius:22px;padding:20px;margin:16px 0}.hero small{font-weight:700;opacity:.75}.hero strong{display:block;font-size:34px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px}.card h3{margin:8px 0;font-size:16px;line-height:1.35}.muted{color:#a7a7b3;font-size:13px}.price{font-size:19px;font-weight:900;color:#ffd54a}.btn{display:block;width:100%;text-align:center;background:#ffd54a;color:#171200;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px}.btn2{background:#22222c;color:#fff}.chip{display:inline-block;padding:9px 14px;margin:0 6px 8px 0;background:#17171f;border:1px solid #2a2a35;border-radius:999px;font-weight:700}.chip.on{background:#ffd54a;color:#171200;border-color:#ffd54a}input,select,textarea{width:100%;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0}label{font-weight:800;font-size:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.list{display:block;background:#14141b;border:1px solid #24242f;border-radius:16px;padding:15px;margin:10px 0}.tag{font-size:11px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#ffd54a}.ok{color:#4ade80}.bad{color:#fb7185}pre{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:14px;border-radius:14px}.nav{position:fixed;left:12px;right:12px;bottom:12px;max-width:760px;margin:auto;background:rgba(20,20,27,.96);border:1px solid #2a2a35;border-radius:22px;display:flex;padding:8px;z-index:9}.nav a{flex:1;text-align:center;color:#a7a7b3;font-size:11px;font-weight:800;padding:7px 2px;border-radius:15px}.nav span{display:block;font-size:20px;line-height:1.1}.nav a.on{background:#ffd54a;color:#171200}@media(max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:10px}.card{padding:13px}}"
  return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{title} | DLEO PLUG</title><style>{css}</style></head><body><div class=top><a class=logo href='/'>DLEO <b>PLUG</b></a><a class=bal href='/wallet'>₦{b:,}</a></div><main class=wrap>{body}</main><nav class=nav>{nav}</nav></body></html>"
 def pw_hash(p,salt=None):
@@ -867,7 +867,7 @@ def set_login(uid):
  resp=make_response(redirect("/"));resp.set_cookie("dleo_uid",f"{uid}.{web_sig(uid)}",max_age=2592000,httponly=True,secure=True,samesite="Lax");return resp
 def login_page(msg=""):
  inp="width:100%;box-sizing:border-box;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0";btn="display:block;width:100%;text-align:center;background:#ffd54a;color:#171200;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px";card="background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px;margin:16px 0"
- return f"<meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;padding:24px 16px;max-width:520px;margin:auto'><h2>DLEO <span style='color:#ffd54a'>PLUG</span></h2>{('<div style='+chr(39)+card+chr(39)+'>'+esc(msg)+'</div>')if msg else''}<div id=login style='{card}'><form method=post action='/email-login'><label>Email</label><input style='{inp}' type=email name=email required autocomplete=email><label>Password</label><input style='{inp}' type=password name=password required autocomplete=current-password><button style='{btn}'>Log In</button></form><p style='text-align:center;color:#a7a7b3'>New here? <a href='#' onclick='showForm("register");return false' style='color:#ffd54a;font-weight:800'>Create an Account</a></p></div><div id=register style='{card};display:none'><h3>Create Account</h3><form method=post action='/register'><label>Username</label><input style='{inp}' name=username required autocomplete=username><label>Email</label><input style='{inp}' type=email name=email required autocomplete=email><label>Password</label><input style='{inp}' type=password name=password required minlength=6 autocomplete=new-password><button style='{btn}'>Create Account</button></form><p style='text-align:center;color:#a7a7b3'>Already have an account? <a href='#' onclick='showForm("login");return false' style='color:#ffd54a;font-weight:800'>Log In</a></p></div><p style='color:#a7a7b3'>Already have a Telegram account? Log in through the bot once, then add your email and password from your Profile so both accounts stay linked.</p><script>function showForm(id){{document.getElementById('login').style.display=id=='login'?'block':'none';document.getElementById('register').style.display=id=='register'?'block':'none'}}</script></body>"
+ return f"<meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;padding:24px 16px;max-width:520px;margin:auto'><h2>DLEO <span style='color:#ffd54a'>PLUG</span></h2>{('<div style='+chr(39)+card+chr(39)+'>'+esc(msg)+'</div>')if msg else''}<div id=login style='{card}'><form method=post action='/email-login'><label>Email</label><input style='{inp}' type=email name=email required autocomplete=email><label>Password</label><input style='{inp}' type=password name=password required autocomplete=current-password><button style='{btn}'>Log In</button></form><p style='text-align:center;color:#a7a7b3'>New here? <a href='#' onclick='showForm(\"register\");return false' style='color:#ffd54a;font-weight:800'>Create an Account</a></p></div><div id=register style='{card};display:none'><h3>Create Account</h3><form method=post action='/register'><label>Username</label><input style='{inp}' name=username required autocomplete=username><label>Email</label><input style='{inp}' type=email name=email required autocomplete=email><label>Password</label><input style='{inp}' type=password name=password required minlength=6 autocomplete=new-password><button style='{btn}'>Create Account</button></form><p style='text-align:center;color:#a7a7b3'>Already have an account? <a href='#' onclick='showForm(\"login\");return false' style='color:#ffd54a;font-weight:800'>Log In</a></p></div><a href='/guest' style='{btn};background:#22222c;color:#fff;text-decoration:none'>Continue as Guest</a><p style='color:#a7a7b3'>Already have a Telegram account? Log in through the bot once, then add your email and password from your Profile so both accounts stay linked.</p><script>function showForm(id){{document.getElementById('login').style.display=id=='login'?'block':'none';document.getElementById('register').style.display=id=='register'?'block':'none'}}</script></body>"
 @web.route("/email-login",methods=["POST"])
 def web_email_login():
  email=request.form.get("email","").strip().lower();p=request.form.get("password","");r=q("SELECT user_id,password_hash FROM users WHERE lower(email)=%s",(email,),1)
@@ -908,7 +908,7 @@ def web_buy(pid):
  uid=web_uid()
  if not uid:return redirect("/")
  r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
- if not r or not r[3]or r[4]!="active"or r[5]!="active":return"❌ Log not available. <a href='/'>Back</a>"
+  if not r or not r[3]or r[4]!="active"or r[5]!="active":return"❌ Log not available. <a href='/'>Back</a>"
  if bal(uid)[0]<r[2]:return"❌ Insufficient balance. <a href='/'>Back</a>"
  stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(uid,pid,pid),1)
  if not stock:return"❌ Out of stock. <a href='/'>Back</a>"
@@ -928,223 +928,223 @@ def web_buy(pid):
   sup=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1)
   if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
  return f"<meta name=viewport content='width=device-width,initial-scale=1'><h2>✅ Log Purchased</h2><p>{html.escape(r[0])} | {html.escape(r[1])}</p><p>Price: ₦{r[2]:,}</p><pre style='white-space:pre-wrap'>{html.escape(stock[1])}</pre><a href='/'>Back to shop</a>"
- def web_poll_num(oid):
-  codes=[]
-  for _ in range(120):
-    time.sleep(10);r=q("SELECT user_id,number_title,phone,price,status,external_id,created_at,code FROM number_orders WHERE id=%s",(oid,),1)
-    if not r or r[4]in("cancelled","completed","expired"):return
-    try:
-      d=requests.get(f"{SIM}/user/check/{r[5]}",headers=SH,timeout=15).json()
-      for sms in d.get("sms")or[]:
-        code=str(sms.get("code")or sms.get("text")or"").strip()
-        if code and code not in codes:
-          codes.append(code);q("UPDATE number_orders SET code=%s WHERE id=%s",(", ".join(codes),oid));send(r[0],f"✅ Code Received\n\n{r[1]}\nNumber: {r[2]}\nCode: {code}\n⏳ Time Left: {left(r[6])}")
-      if str(d.get("status","")).upper()in("CANCELED","CANCELLED","TIMEOUT","BANNED","FINISHED"):break
-    except Exception as e:print("WEB POLL NUM",repr(e),flush=True)
-  r=q("SELECT user_id,number_title,phone,price,status,external_id,code FROM number_orders WHERE id=%s",(oid,),1)
+def web_poll_num(oid):
+ codes=[]
+ for _ in range(120):
+  time.sleep(10);r=q("SELECT user_id,number_title,phone,price,status,external_id,created_at,code FROM number_orders WHERE id=%s",(oid,),1)
   if not r or r[4]in("cancelled","completed","expired"):return
-  codes=codes or([r[6]]if r[6]else[])
-  try:requests.get(f"{SIM}/user/{'finish'if codes else'cancel'}/{r[5]}",headers=SH,timeout=15)
-  except:pass
-  if codes:q("UPDATE number_orders SET status='completed',code=%s WHERE id=%s",(", ".join(codes),oid))
-  else:credit(r[0],r[3],"Number refund");q("UPDATE number_orders SET status='expired'WHERE id=%s",(oid,));send(r[0],f"❌ Number expired. ₦{r[3]:,} refunded.")
+  try:
+   d=requests.get(f"{SIM}/user/check/{r[5]}",headers=SH,timeout=15).json()
+   for sms in d.get("sms")or[]:
+    code=str(sms.get("code")or sms.get("text")or"").strip()
+    if code and code not in codes:
+     codes.append(code);q("UPDATE number_orders SET code=%s WHERE id=%s",(", ".join(codes),oid));send(r[0],f"✅ Code Received\n\n{r[1]}\nNumber: {r[2]}\nCode: {code}\n⏳ Time Left: {left(r[6])}")
+   if str(d.get("status","")).upper()in("CANCELED","CANCELLED","TIMEOUT","BANNED","FINISHED"):break
+  except Exception as e:print("WEB POLL NUM",repr(e),flush=True)
+ r=q("SELECT user_id,number_title,phone,price,status,external_id,code FROM number_orders WHERE id=%s",(oid,),1)
+ if not r or r[4]in("cancelled","completed","expired"):return
+ codes=codes or([r[6]]if r[6]else[])
+ try:requests.get(f"{SIM}/user/{'finish'if codes else'cancel'}/{r[5]}",headers=SH,timeout=15)
+ except:pass
+ if codes:q("UPDATE number_orders SET status='completed',code=%s WHERE id=%s",(", ".join(codes),oid))
+ else:credit(r[0],r[3],"Number refund");q("UPDATE number_orders SET status='expired'WHERE id=%s",(oid,));send(r[0],f"❌ Number expired. ₦{r[3]:,} refunded.")
 @web.route("/numbers")
 def web_numbers():
-  uid=web_uid()
-  if not uid:return login_page()
-  s=request.args.get("q","").strip().lower();cs=[c for c in countries()if not s or s in label(c).lower()or s in c]
-  h=f"<h1>Buy Numbers</h1><p class=sub>Choose country. Real numbers, live prices.</p><form><input name=q value='{esc(s)}' placeholder='Search country...'></form><a class=list href='/my-numbers'><b>My Numbers</b><div class=muted>View codes and active orders</div></a><div class=grid>"
-  for c in cs[:80]:h+=f"<a class=card href='/numbers/{esc(c)}'><span class=tag>Country</span><h3>{esc(label(c))}</h3><div class=muted>Tap to choose platform</div></a>"
-  return page(uid,"Numbers","numbers",h+"</div>")
+ uid=web_uid()
+ if not uid:return login_page()
+ s=request.args.get("q","").strip().lower();cs=[c for c in countries()if not s or s in label(c).lower()or s in c]
+ h=f"<h1>Buy Numbers</h1><p class=sub>Choose country. Real numbers, live prices.</p><form><input name=q value='{esc(s)}' placeholder='Search country...'></form><a class=list href='/my-numbers'><b>My Numbers</b><div class=muted>View codes and active orders</div></a><div class=grid>"
+ for c in cs[:80]:h+=f"<a class=card href='/numbers/{esc(c)}'><span class=tag>Country</span><h3>{esc(label(c))}</h3><div class=muted>Tap to choose platform</div></a>"
+ return page(uid,"Numbers","numbers",h+"</div>")
 @web.route("/numbers/<country>")
 def web_number_products(country):
-  uid=web_uid()
-  if not uid:return login_page()
-  s=request.args.get("q","").strip().lower();ps=[p for p in products(country)if not s or s in label(p).lower()or s in p]
-  h=f"<h1>{esc(label(country))}</h1><p class=sub>Choose platform.</p><form><input name=q value='{esc(s)}' placeholder='Search platform...'></form><div class=grid>"
-  for p in ps[:80]:h+=f"<a class=card href='/numbers/{esc(country)}/{esc(p)}'><span class=tag>Platform</span><h3>{esc(label(p))}</h3><div class=muted>See live servers and prices</div></a>"
-  return page(uid,"Numbers","numbers",h+"</div>")
+ uid=web_uid()
+ if not uid:return login_page()
+ s=request.args.get("q","").strip().lower();ps=[p for p in products(country)if not s or s in label(p).lower()or s in p]
+ h=f"<h1>{esc(label(country))}</h1><p class=sub>Choose platform.</p><form><input name=q value='{esc(s)}' placeholder='Search platform...'></form><div class=grid>"
+ for p in ps[:80]:h+=f"<a class=card href='/numbers/{esc(country)}/{esc(p)}'><span class=tag>Platform</span><h3>{esc(label(p))}</h3><div class=muted>See live servers and prices</div></a>"
+ return page(uid,"Numbers","numbers",h+"</div>")
 @web.route("/numbers/<country>/<product>")
 def web_number_opts(country,product):
-  uid=web_uid()
-  if not uid:return login_page()
-  opts,ops=num_opts(country,product);h=f"<h1>{esc(label(country))} {esc(label(product))}</h1><p class=sub>Balance ₦{bal(uid)[0]:,}. Choose server.</p>"
-  if not opts:h+="<div class=card>Not available right now. Try another country or platform.</div>"
-  for i,(server,price)in enumerate(opts):
-    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(server)}</span><div class=price>₦{price:,}</div><form method=post action='/numbers/buy' onsubmit=\"return confirm('Buy this number for ₦{price:,}?')\"><input type=hidden name=country value='{esc(country)}'><input type=hidden name=product value='{esc(product)}'><input type=hidden name=idx value='{i}'><button class=btn>Buy Number</button></form></div>"
-  return page(uid,"Numbers","numbers",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ opts,ops=num_opts(country,product);h=f"<h1>{esc(label(country))} {esc(label(product))}</h1><p class=sub>Balance ₦{bal(uid)[0]:,}. Choose server.</p>"
+ if not opts:h+="<div class=card>Not available right now. Try another country or platform.</div>"
+ for i,(server,price)in enumerate(opts):
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(server)}</span><div class=price>₦{price:,}</div><form method=post action='/numbers/buy' onsubmit=\"return confirm('Buy this number for ₦{price:,}?')\"><input type=hidden name=country value='{esc(country)}'><input type=hidden name=product value='{esc(product)}'><input type=hidden name=idx value='{i}'><button class=btn>Buy Number</button></form></div>"
+ return page(uid,"Numbers","numbers",h)
 @web.route("/numbers/buy",methods=["POST"])
 def web_number_buy():
-  uid=web_uid()
-  if not uid:return redirect("/")
-  banned,restricted=flags(uid)
-  if banned:return page(uid,"Numbers","numbers","<div class=card>🚫 Account banned.</div>")
-  if restricted:return page(uid,"Numbers","numbers",f"<div class=card>🚫 Restricted. Time left: {esc(restrict_left(uid))}</div>")
-  country,product,idx=request.form.get("country",""),request.form.get("product",""),int(request.form.get("idx",0))
-  opts,ops=num_opts(country,product)
-  if idx>=len(opts):return page(uid,"Numbers","numbers","<div class=card>❌ Server unavailable. <a href='/numbers'>Try again</a></div>")
-  price=opts[idx][1]
-  if bal(uid)[0]<price:return page(uid,"Numbers","numbers",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
-  op=ops[idx]if idx<len(ops)else"any"
-  if not ops:
-    allops=prices(country,product);op=allops[min(idx,len(allops)-1)][1]if allops else"any"
-  r=requests.get(f"{SIM}/user/buy/activation/{country}/{op}/{product}",headers=SH,timeout=20);res=r.json()if r.text else{}
-  if r.status_code!=200 or not res.get("phone"):return page(uid,"Numbers","numbers","<div class=card>❌ Number unavailable. Try another server.<a class=btn href='/numbers'>Back to Numbers</a></div>")
-  sid=str(res["id"])
-  if not debit(uid,price,f"{country} {product}"):
-    requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=15);return page(uid,"Numbers","numbers","<div class=card>❌ Insufficient balance.</div>")
-  created=now();oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at)VALUES(%s,%s,%s,%s,'active',%s,%s)RETURNING id",(uid,f"{label(country)} {label(product)}",res["phone"],price,sid,created),1)[0]
-  threading.Thread(target=web_poll_num,args=(oid,),daemon=True).start()
-  sup=super_id()
-  if sup:send(sup,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {uid} [Website]")
-  return redirect("/my-numbers")
+ uid=web_uid()
+ if not uid:return redirect("/")
+ banned,restricted=flags(uid)
+ if banned:return page(uid,"Numbers","numbers","<div class=card>🚫 Account banned.</div>")
+ if restricted:return page(uid,"Numbers","numbers",f"<div class=card>🚫 Restricted. Time left: {esc(restrict_left(uid))}</div>")
+ country,product,idx=request.form.get("country",""),request.form.get("product",""),int(request.form.get("idx",0))
+ opts,ops=num_opts(country,product)
+ if idx>=len(opts):return page(uid,"Numbers","numbers","<div class=card>❌ Server unavailable. <a href='/numbers'>Try again</a></div>")
+ price=opts[idx][1]
+ if bal(uid)[0]<price:return page(uid,"Numbers","numbers",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
+ op=ops[idx]if idx<len(ops)else"any"
+ if not ops:
+  allops=prices(country,product);op=allops[min(idx,len(allops)-1)][1]if allops else"any"
+ r=requests.get(f"{SIM}/user/buy/activation/{country}/{op}/{product}",headers=SH,timeout=20);res=r.json()if r.text else{}
+ if r.status_code!=200 or not res.get("phone"):return page(uid,"Numbers","numbers","<div class=card>❌ Number unavailable. Try another server.<a class=btn href='/numbers'>Back to Numbers</a></div>")
+ sid=str(res["id"])
+ if not debit(uid,price,f"{country} {product}"):
+  requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=15);return page(uid,"Numbers","numbers","<div class=card>❌ Insufficient balance.</div>")
+ created=now();oid=q("INSERT INTO number_orders(user_id,number_title,phone,price,status,external_id,created_at)VALUES(%s,%s,%s,%s,'active',%s,%s)RETURNING id",(uid,f"{label(country)} {label(product)}",res["phone"],price,sid,created),1)[0]
+ threading.Thread(target=web_poll_num,args=(oid,),daemon=True).start()
+ sup=super_id()
+ if sup:send(sup,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {uid} [Website]")
+ return redirect("/my-numbers")
 @web.route("/my-numbers")
 def web_my_numbers():
-  uid=web_uid()
-  if not uid:return login_page()
-  rows=q("SELECT external_id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
-  h="<h1>My Numbers</h1><p class=sub>Codes update automatically. Refresh this page.</p><meta http-equiv=refresh content=15>"
-  if not rows:h+="<div class=card>No numbers yet.<a class=btn href='/numbers'>Buy Number</a></div>"
-  for sid,title,phone,price,status,code,created in rows:
-    cancel=f"<form method=post action='/numbers/cancel/{esc(sid)}' onsubmit=\"return confirm('Cancel and refund?')\"><button class='btn btn2'>Cancel Number</button></form>"if status=="active"and not code else""
-    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><div class=price>{esc(phone)}</div><p class=muted>Order {esc(sid)} • ₦{price:,} • Time left {left(created)if status=='active'else'00:00'}</p><pre>Code: {esc(code or'waiting...')}</pre>{cancel}</div>"
-  return page(uid,"My Numbers","numbers",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ rows=q("SELECT external_id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+ h="<h1>My Numbers</h1><p class=sub>Codes update automatically. Refresh this page.</p><meta http-equiv=refresh content=15>"
+ if not rows:h+="<div class=card>No numbers yet.<a class=btn href='/numbers'>Buy Number</a></div>"
+ for sid,title,phone,price,status,code,created in rows:
+  cancel=f"<form method=post action='/numbers/cancel/{esc(sid)}' onsubmit=\"return confirm('Cancel and refund?')\"><button class='btn btn2'>Cancel Number</button></form>"if status=="active"and not code else""
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><div class=price>{esc(phone)}</div><p class=muted>Order {esc(sid)} • ₦{price:,} • Time left {left(created)if status=='active'else'00:00'}</p><pre>Code: {esc(code or'waiting...')}</pre>{cancel}</div>"
+ return page(uid,"My Numbers","numbers",h)
 @web.route("/numbers/cancel/<sid>",methods=["POST"])
 def web_number_cancel(sid):
-  uid=web_uid()
-  if not uid:return redirect("/")
-  row=q("SELECT price,status,code FROM number_orders WHERE external_id=%s AND user_id=%s",(sid,uid),1)
-  if row and row[1]=="active"and not row[2]:
-    r=requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=20)
-    if r.status_code==200:
-      q("UPDATE number_orders SET status='cancelled'WHERE external_id=%s AND user_id=%s AND status='active'",(sid,uid));credit(uid,row[0],"Refund cancelled number")
-  return redirect("/my-numbers")
+ uid=web_uid()
+ if not uid:return redirect("/")
+ row=q("SELECT price,status,code FROM number_orders WHERE external_id=%s AND user_id=%s",(sid,uid),1)
+ if row and row[1]=="active"and not row[2]:
+  r=requests.get(f"{SIM}/user/cancel/{sid}",headers=SH,timeout=20)
+  if r.status_code==200:
+   q("UPDATE number_orders SET status='cancelled'WHERE external_id=%s AND user_id=%s AND status='active'",(sid,uid));credit(uid,row[0],"Refund cancelled number")
+ return redirect("/my-numbers")
 def web_poll_boost(oid):
-  for _ in range(180):
-    time.sleep(60);r=q("SELECT user_id,title,status,external_id,price,COALESCE(refunded,FALSE)FROM boost_orders WHERE id=%s",(oid,),1)
-    if not r or r[2]=="completed":return
-    try:
-      d=globe("status",order=r[3]);s=str(d.get("status","")).lower()if isinstance(d,dict)else""
-      if s:q("UPDATE boost_orders SET status=%s WHERE id=%s",(s,oid))
-      if s in("canceled","cancelled")and not r[5]:
-        q("UPDATE boost_orders SET refunded=TRUE WHERE id=%s AND COALESCE(refunded,FALSE)=FALSE",(oid,));credit(r[0],r[4],"Boost canceled refund");send(r[0],f"🚀 Boost canceled. ₦{r[4]:,} refunded.");return
-      if s in("completed","partial"):send(r[0],f"🚀 Boost {s}\n{r[1]}");return
-    except Exception as e:print("WEB POLL BOOST",repr(e),flush=True)
+ for _ in range(180):
+  time.sleep(60);r=q("SELECT user_id,title,status,external_id,price,COALESCE(refunded,FALSE)FROM boost_orders WHERE id=%s",(oid,),1)
+  if not r or r[2]=="completed":return
+  try:
+   d=globe("status",order=r[3]);s=str(d.get("status","")).lower()if isinstance(d,dict)else""
+   if s:q("UPDATE boost_orders SET status=%s WHERE id=%s",(s,oid))
+   if s in("canceled","cancelled")and not r[5]:
+    q("UPDATE boost_orders SET refunded=TRUE WHERE id=%s AND COALESCE(refunded,FALSE)=FALSE",(oid,));credit(r[0],r[4],"Boost canceled refund");send(r[0],f"🚀 Boost canceled. ₦{r[4]:,} refunded.");return
+   if s in("completed","partial"):send(r[0],f"🚀 Boost {s}\n{r[1]}");return
+  except Exception as e:print("WEB POLL BOOST",repr(e),flush=True)
 @web.route("/boost")
 def web_boost():
-  uid=web_uid()
-  if not uid:return login_page()
-  h="<h1>Boost Accounts</h1><p class=sub>Choose platform. Real services, live prices.</p><a class=list href='/my-boosts'><b>My Boost Orders</b><div class=muted>Track status</div></a><div class=grid>"
-  for p in PLAT:h+=f"<a class=card href='/boost/{esc(p)}'><span class=tag>Platform</span><h3>{esc(p)}</h3><div class=muted>View services</div></a>"
-  return page(uid,"Boost","boost",h+"</div>")
+ uid=web_uid()
+ if not uid:return login_page()
+ h="<h1>Boost Accounts</h1><p class=sub>Choose platform. Real services, live prices.</p><a class=list href='/my-boosts'><b>My Boost Orders</b><div class=muted>Track status</div></a><div class=grid>"
+ for p in PLAT:h+=f"<a class=card href='/boost/{esc(p)}'><span class=tag>Platform</span><h3>{esc(p)}</h3><div class=muted>View services</div></a>"
+ return page(uid,"Boost","boost",h+"</div>")
 @web.route("/boost/<platform>")
 def web_boost_services(platform):
-  uid=web_uid()
-  if not uid:return login_page()
-  s=request.args.get("q","").strip().lower();rows=[x for x in services()if plat_of(x)==platform and(not s or s in x["name"].lower()or s in x["cat"].lower())]
-  h=f"<h1>{esc(platform)} Boost</h1><p class=sub>{len(rows)} services available.</p><form><input name=q value='{esc(s)}' placeholder='Search followers, likes, views...'></form>"
-  if not rows:h+="<div class=card>No service found.</div>"
-  for x in rows[:60]:
-    h+=f"<a class=list href='/boost/service/{esc(x['id'])}'><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} <small class=muted>/ 1,000</small></div><div class=muted>Min {x['min']:,} • Max {x['max']:,}</div></a>"
-  return page(uid,"Boost","boost",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ s=request.args.get("q","").strip().lower();rows=[x for x in services()if plat_of(x)==platform and(not s or s in x["name"].lower()or s in x["cat"].lower())]
+ h=f"<h1>{esc(platform)} Boost</h1><p class=sub>{len(rows)} services available.</p><form><input name=q value='{esc(s)}' placeholder='Search followers, likes, views...'></form>"
+ if not rows:h+="<div class=card>No service found.</div>"
+ for x in rows[:60]:
+  h+=f"<a class=list href='/boost/service/{esc(x['id'])}'><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} <small class=muted>/ 1,000</small></div><div class=muted>Min {x['min']:,} • Max {x['max']:,}</div></a>"
+ return page(uid,"Boost","boost",h)
 @web.route("/boost/service/<sid>")
 def web_boost_service(sid):
-  uid=web_uid()
-  if not uid:return login_page()
-  x=next((s for s in services()if s["id"]==sid),None)
-  if not x:return page(uid,"Boost","boost","<div class=card>❌ Service not found.<a class=btn href='/boost'>Back</a></div>")
-  coef=x["rate"]/1000*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000
-  h=f"<h1>{esc(plat_of(x))} Boost</h1><div class=card><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} / 1,000</div><p class=muted>Min {x['min']:,} • Max {x['max']:,} • Balance ₦{bal(uid)[0]:,}</p><form method=post action='/boost/buy'><input type=hidden name=sid value='{esc(sid)}'><label>Quantity</label><input id=qty name=qty type=number required min='{x['min']}' max='{x['max']}' value='{x['min']}' oninput=\"document.getElementById('amt').innerText='₦'+Math.max(50,Math.ceil({coef}*this.value)).toLocaleString()\"><label>Link / Username</label><input name=link required placeholder='Paste link or username'><div class=row><span class=muted>Total</span><span class=price id=amt>₦{bprice(x['rate'],x['min']):,}</span></div><button class=btn onclick=\"return confirm('Place this boost order?')\">Place Order</button></form></div>"
-  return page(uid,"Boost","boost",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ x=next((s for s in services()if s["id"]==sid),None)
+ if not x:return page(uid,"Boost","boost","<div class=card>❌ Service not found.<a class=btn href='/boost'>Back</a></div>")
+ coef=x["rate"]/1000*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000
+ h=f"<h1>{esc(plat_of(x))} Boost</h1><div class=card><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} / 1,000</div><p class=muted>Min {x['min']:,} • Max {x['max']:,} • Balance ₦{bal(uid)[0]:,}</p><form method=post action='/boost/buy'><input type=hidden name=sid value='{esc(sid)}'><label>Quantity</label><input id=qty name=qty type=number required min='{x['min']}' max='{x['max']}' value='{x['min']}' oninput=\"document.getElementById('amt').innerText='₦'+Math.max(50,Math.ceil({coef}*this.value)).toLocaleString()\"><label>Link / Username</label><input name=link required placeholder='Paste link or username'><div class=row><span class=muted>Total</span><span class=price id=amt>₦{bprice(x['rate'],x['min']):,}</span></div><button class=btn onclick=\"return confirm('Place this boost order?')\">Place Order</button></form></div>"
+ return page(uid,"Boost","boost",h)
 @web.route("/boost/buy",methods=["POST"])
 def web_boost_buy():
-  uid=web_uid()
-  if not uid:return redirect("/")
-  banned,restricted=flags(uid)
-  if banned or restricted:return page(uid,"Boost","boost","<div class=card>🚫 Account restricted or banned.</div>")
-  sid,link=request.form.get("sid",""),request.form.get("link","").strip();qty=int(re.sub(r"[^0-9]","",request.form.get("qty",""))or 0)
-  x=next((s for s in services()if s["id"]==sid),None)
-  if not x or not link or qty<x["min"]or qty>x["max"]:return page(uid,"Boost","boost","<div class=card>❌ Check quantity and link.<a class=btn href='/boost'>Back</a></div>")
-  price=bprice(x["rate"],qty)
-  if bal(uid)[0]<price:return page(uid,"Boost","boost",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
-  res=globe("add",service=x["id"],link=link,quantity=qty)
-  if not isinstance(res,dict)or"order"not in res:return page(uid,"Boost","boost",f"<div class=card>❌ Boost failed: {esc(str(res)[:180])}<a class=btn href='/boost'>Back</a></div>")
-  oid_ext=str(res["order"])
-  if not debit(uid,price,"Boost "+x["name"]):return page(uid,"Boost","boost","<div class=card>❌ Insufficient balance.</div>")
-  oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at)VALUES(%s,%s,%s,%s,%s,%s,%s)RETURNING id",(uid,x["name"],link,price,qty,oid_ext,now()),1)[0]
-  threading.Thread(target=web_poll_boost,args=(oid,),daemon=True).start()
-  sup=super_id()
-  if sup:send(sup,f"🚀 BOOST SALE\nOrder ID: {oid_ext}\n{x['name']} x{qty} ₦{price:,} Buyer {uid} [Website]")
-  return redirect("/my-boosts")
+ uid=web_uid()
+ if not uid:return redirect("/")
+ banned,restricted=flags(uid)
+ if banned or restricted:return page(uid,"Boost","boost","<div class=card>🚫 Account restricted or banned.</div>")
+ sid,link=request.form.get("sid",""),request.form.get("link","").strip();qty=int(re.sub(r"[^0-9]","",request.form.get("qty",""))or 0)
+ x=next((s for s in services()if s["id"]==sid),None)
+ if not x or not link or qty<x["min"]or qty>x["max"]:return page(uid,"Boost","boost","<div class=card>❌ Check quantity and link.<a class=btn href='/boost'>Back</a></div>")
+ price=bprice(x["rate"],qty)
+ if bal(uid)[0]<price:return page(uid,"Boost","boost",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
+ res=globe("add",service=x["id"],link=link,quantity=qty)
+ if not isinstance(res,dict)or"order"not in res:return page(uid,"Boost","boost",f"<div class=card>❌ Boost failed: {esc(str(res)[:180])}<a class=btn href='/boost'>Back</a></div>")
+ oid_ext=str(res["order"])
+ if not debit(uid,price,"Boost "+x["name"]):return page(uid,"Boost","boost","<div class=card>❌ Insufficient balance.</div>")
+ oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at)VALUES(%s,%s,%s,%s,%s,%s,%s)RETURNING id",(uid,x["name"],link,price,qty,oid_ext,now()),1)[0]
+ threading.Thread(target=web_poll_boost,args=(oid,),daemon=True).start()
+ sup=super_id()
+ if sup:send(sup,f"🚀 BOOST SALE\nOrder ID: {oid_ext}\n{x['name']} x{qty} ₦{price:,} Buyer {uid} [Website]")
+ return redirect("/my-boosts")
 @web.route("/my-boosts")
 def web_my_boosts():
-  uid=web_uid()
-  if not uid:return login_page()
-  rows=q("SELECT external_id,title,link,qty,price,status,created_at FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
-  h="<h1>My Boost</h1><p class=sub>Order status updates automatically.</p>"
-  if not rows:h+="<div class=card>No boost orders yet.<a class=btn href='/boost'>Boost Account</a></div>"
-  for ext,title,link,qty,price,status,created in rows:
-    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><p class=muted>{esc(link)}</p><div class=row><span>Qty {qty:,}</span><span class=price>₦{price:,}</span></div><p class=muted>Order {esc(ext)} • {esc(str(created)[:16])}</p></div>"
-  return page(uid,"My Boost","boost",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ rows=q("SELECT external_id,title,link,qty,price,status,created_at FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+ h="<h1>My Boost</h1><p class=sub>Order status updates automatically.</p>"
+ if not rows:h+="<div class=card>No boost orders yet.<a class=btn href='/boost'>Boost Account</a></div>"
+ for ext,title,link,qty,price,status,created in rows:
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><p class=muted>{esc(link)}</p><div class=row><span>Qty {qty:,}</span><span class=price>₦{price:,}</span></div><p class=muted>Order {esc(ext)} • {esc(str(created)[:16])}</p></div>"
+ return page(uid,"My Boost","boost",h)
 @web.route("/wallet")
 def web_wallet():
-  uid=web_uid()
-  if not uid:return login_page()
-  b,s=bal(uid);pays=q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST,ref DESC LIMIT 15",(uid,))or[];txs=q("SELECT amount,note,created_at FROM transactions WHERE user_id=%s ORDER BY id DESC LIMIT 15",(uid,))or[]
-  h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span></section><div class=card><h3>Add Funds</h3><p class=muted>Minimum ₦100. You go get Paystack bank account for exact amount.</p><form method=post action='/wallet/fund'><label>Amount</label><input name=amount type=number min=100 required placeholder='1000'><button class=btn>Generate Account</button></form></div><div class=grid style='margin-top:12px'><a class=card href='/my-numbers'><span class=tag>Orders</span><h3>My Numbers</h3></a><a class=card href='/my-boosts'><span class=tag>Orders</span><h3>My Boost</h3></a><a class=card href='/my-logs'><span class=tag>Orders</span><h3>My Logs</h3></a><a class=card href='/profile'><span class=tag>Account</span><h3>Profile</h3></a></div><h1>Funding History</h1>"
-  if not pays:h+="<div class=card>No funding yet.</div>"
-  for ref,amt,status,created in pays:
-    check=f"<a class='btn btn2' href='/wallet/check/{esc(ref)}'>Check Payment</a>"if status!="success"else""
-    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><div class=price>₦{(amt or 0):,}</div><p class=muted>{esc(ref)} • {esc(str(created or'')[:16])}</p>{check}</div>"
-  h+="<h1>Transactions</h1>"
-  if not txs:h+="<div class=card>No transactions yet.</div>"
-  for amt,note,created in txs:
-    h+=f"<div class=list><div class=row><b>{esc(note)}</b><span class='{'ok'if amt>0 else'bad'}'>{'₦'+format(amt,',')if amt>0 else'-₦'+format(abs(amt),',')}</span></div><div class=muted>{esc(str(created or'')[:16])}</div></div>"
-  return page(uid,"Wallet","wallet",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ b,s=bal(uid);pays=q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST,ref DESC LIMIT 15",(uid,))or[];txs=q("SELECT amount,note,created_at FROM transactions WHERE user_id=%s ORDER BY id DESC LIMIT 15",(uid,))or[]
+ h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span></section><div class=card><h3>Add Funds</h3><p class=muted>Minimum ₦100. You go get Paystack bank account for exact amount.</p><form method=post action='/wallet/fund'><label>Amount</label><input name=amount type=number min=100 required placeholder='1000'><button class=btn>Generate Account</button></form></div><div class=grid style='margin-top:12px'><a class=card href='/my-numbers'><span class=tag>Orders</span><h3>My Numbers</h3></a><a class=card href='/my-boosts'><span class=tag>Orders</span><h3>My Boost</h3></a><a class=card href='/my-logs'><span class=tag>Orders</span><h3>My Logs</h3></a><a class=card href='/profile'><span class=tag>Account</span><h3>Profile</h3></a></div><h1>Funding History</h1>"
+ if not pays:h+="<div class=card>No funding yet.</div>"
+ for ref,amt,status,created in pays:
+  check=f"<a class='btn btn2' href='/wallet/check/{esc(ref)}'>Check Payment</a>"if status!="success"else""
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><div class=price>₦{(amt or 0):,}</div><p class=muted>{esc(ref)} • {esc(str(created or'')[:16])}</p>{check}</div>"
+ h+="<h1>Transactions</h1>"
+ if not txs:h+="<div class=card>No transactions yet.</div>"
+ for amt,note,created in txs:
+  h+=f"<div class=list><div class=row><b>{esc(note)}</b><span class='{'ok'if amt>0 else'bad'}'>{'₦'+format(amt,',')if amt>0 else'-₦'+format(abs(amt),',')}</span></div><div class=muted>{esc(str(created or'')[:16])}</div></div>"
+ return page(uid,"Wallet","wallet",h)
 @web.route("/wallet/fund",methods=["POST"])
 def web_wallet_fund():
-  uid=web_uid()
-  if not uid:return redirect("/")
-  amt=int(re.sub(r"[^0-9]","",request.form.get("amount",""))or 0)
-  if amt<100:return page(uid,"Wallet","wallet","<div class=card>❌ Minimum ₦100.<a class=btn href='/wallet'>Back</a></div>")
-  ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status,created_at)VALUES(%s,%s,%s,'pending',%s)",(ref,uid,amt,now()))
-  r=requests.post("https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{uid}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()}},timeout=20);res=r.json();d=res.get("data")or{}
-  if not res.get("status")or not d.get("account_number"):return page(uid,"Wallet","wallet",f"<div class=card>❌ {esc(res.get('message')or'Could not generate account')}<a class=btn href='/wallet'>Try Again</a></div>")
-  bank=(d.get("bank")or{}).get("name")or d.get("bank_name")or"Paystack"
-  h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])} <button style=\"font-size:14px;vertical-align:middle;margin-left:8px;padding:4px 10px;border:0;border-radius:8px;background:#f5c518;font-weight:700\" onclick=\"navigator.clipboard.writeText('{d['account_number']}');this.innerText='Copied ✅'\">📋 Copy</button></div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Please transfer the exact amount only.</p><p class=muted>⏳ This account expires at: <b>{(datetime.now(timezone(timedelta(hours=1)))+timedelta(minutes=30)).strftime('%I:%M %p')}</b></p><a class=btn href='/wallet/check/{esc(ref)}'>I Have Paid, Verify Payment</a><a class='btn ghost' href='/wallet/cancel/{esc(ref)}'>Cancel</a></div>"
-  return page(uid,"Add Funds","wallet",h)
+ uid=web_uid()
+ if not uid:return redirect("/")
+ amt=int(re.sub(r"[^0-9]","",request.form.get("amount",""))or 0)
+ if amt<100:return page(uid,"Wallet","wallet","<div class=card>❌ Minimum ₦100.<a class=btn href='/wallet'>Back</a></div>")
+ ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status,created_at)VALUES(%s,%s,%s,'pending',%s)",(ref,uid,amt,now()))
+ r=requests.post("https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{uid}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()}},timeout=20);res=r.json();d=res.get("data")or{}
+ if not res.get("status")or not d.get("account_number"):return page(uid,"Wallet","wallet",f"<div class=card>❌ {esc(res.get('message')or'Could not generate account')}<a class=btn href='/wallet'>Try Again</a></div>")
+ bank=(d.get("bank")or{}).get("name")or d.get("bank_name")or"Paystack"
+ h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])} <button style=\"font-size:14px;vertical-align:middle;margin-left:8px;padding:4px 10px;border:0;border-radius:8px;background:#f5c518;font-weight:700\" onclick=\"navigator.clipboard.writeText('{d['account_number']}');this.innerText='Copied ✅'\">📋 Copy</button></div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Please transfer the exact amount only.</p><p class=muted>⏳ This account expires at: <b>{(datetime.now(timezone(timedelta(hours=1)))+timedelta(minutes=30)).strftime('%I:%M %p')}</b></p><a class=btn href='/wallet/check/{esc(ref)}'>I Have Paid, Verify Payment</a><a class='btn ghost' href='/wallet/cancel/{esc(ref)}'>Cancel</a></div>"
+ return page(uid,"Add Funds","wallet",h)
 @web.route("/wallet/cancel/<ref>")
 def web_wallet_cancel(ref):
-  uid=web_uid()
-  if not uid:return redirect("/")
-  q("UPDATE payments SET status='cancelled' WHERE ref=%s AND user_id=%s AND status='pending'",(ref,uid))
-  return redirect("/wallet")
+ uid=web_uid()
+ if not uid:return redirect("/")
+ q("UPDATE payments SET status='cancelled' WHERE ref=%s AND user_id=%s AND status='pending'",(ref,uid))
+ return redirect("/wallet")
 @web.route("/wallet/check/<ref>")
 def web_wallet_check(ref):
-  uid=web_uid()
-  if not uid:return redirect("/")
-  ok=verify(ref);b=bal(uid)[0]
-  h=f"<div class=card><h3>{'✅ Payment confirmed'if ok else'⏳ Payment not confirmed yet'}</h3><div class=price>Balance ₦{b:,}</div><a class=btn href='/wallet'>Back to Wallet</a>{''if ok else f'<a class=btn href=/wallet/check/{esc(ref)}>Check Again</a>'}</div>"
-  return page(uid,"Wallet","wallet",h)
+ uid=web_uid()
+ if not uid:return redirect("/")
+ ok=verify(ref);b=bal(uid)[0]
+ h=f"<div class=card><h3>{'✅ Payment confirmed'if ok else'⏳ Payment not confirmed yet'}</h3><div class=price>Balance ₦{b:,}</div><a class=btn href='/wallet'>Back to Wallet</a>{''if ok else f'<a class=btn href=/wallet/check/{esc(ref)}>Check Again</a>'}</div>"
+ return page(uid,"Wallet","wallet",h)
 @web.route("/my-logs")
 def web_my_logs():
-  uid=web_uid()
-  if not uid:return login_page()
-  rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold'ORDER BY s.id DESC LIMIT 50",(uid,))or[]
-  h="<h1>My Logs</h1><p class=sub>All logs wey you don buy.</p>"
-  if not rows:h+="<div class=card>No logs purchased yet.<a class=btn href='/'>Buy Logs</a></div>"
-  for sid,cat,title,price,created,details in rows:
-    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(cat)}</span><h3>{esc(title)}</h3><p class=muted>Order {sid} • ₦{(price or 0):,} • {esc(str(created or'')[:16])}</p><pre>{esc(details)}</pre></div>"
-  return page(uid,"My Logs","profile",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold'ORDER BY s.id DESC LIMIT 50",(uid,))or[]
+ h="<h1>My Logs</h1><p class=sub>All logs wey you don buy.</p>"
+ if not rows:h+="<div class=card>No logs purchased yet.<a class=btn href='/'>Buy Logs</a></div>"
+ for sid,cat,title,price,created,details in rows:
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(cat)}</span><h3>{esc(title)}</h3><p class=muted>Order {sid} • ₦{(price or 0):,} • {esc(str(created or'')[:16])}</p><pre>{esc(details)}</pre></div>"
+ return page(uid,"My Logs","profile",h)
 @web.route("/profile")
 def web_profile():
-  uid=web_uid()
-  if not uid:return login_page()
-  b,s=bal(uid);me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else"";refs=q("SELECT COUNT(*)FROM users WHERE ref_by=%s",(uid,),1)[0]
-  logs=q("SELECT COUNT(*)FROM log_stock WHERE buyer_id=%s AND status='sold'",(uid,),1)[0];nums=q("SELECT COUNT(*)FROM number_orders WHERE user_id=%s",(uid,),1)[0];boosts=q("SELECT COUNT(*)FROM boost_orders WHERE user_id=%s",(uid,),1)[0]
-  link=f"https://t.me/dLeoShopBot?start={uid}";v=q("SELECT status,role FROM vendors WHERE user_id=%s",(uid,),1);rl="super"if uname.lower()==SUPER else((v[1]or"vendor")if v and v[0]=="approved"else"pending"if v and v[0]=="pending"else"user");dash={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪","pending":"Vendor Application Pending ⏳"}.get(rl,"Become a Vendor 🏪")
-  h=f"<h1>Profile</h1><div class=card><span class=tag>@{esc(uname)}</span><h3>User ID: {uid}</h3><div class=row><span class=muted>Balance</span><b>₦{b:,}</b></div><div class=row><span class=muted>Total Spent</span><b>₦{s:,}</b></div></div><div class=grid style='margin-top:12px'><a class=card href='/my-logs'><span class=tag>Logs</span><h3>{logs} Orders</h3></a><a class=card href='/my-numbers'><span class=tag>Numbers</span><h3>{nums} Orders</h3></a><a class=card href='/my-boosts'><span class=tag>Boost</span><h3>{boosts} Orders</h3></a><a class=card href='/wallet'><span class=tag>Wallet</span><h3>₦{b:,}</h3></a></div><div class=card style='margin-top:12px'><h3>Refer & Earn</h3><p class=muted>Referrals: {refs}. Earn ₦100 when referral first funds.</p><input readonly value='{link}' onclick='this.select()'><button class=btn onclick=\"navigator.clipboard.writeText('{link}');this.innerText='Copied ✅'\">Copy Referral Link</button></div><a class=btn href='/dashboard'>{dash}</a><a class='btn btn2' href='/logout'>Log Out 🚪</a><div class=card style='margin-top:12px'><h3>Support</h3><form method=post action='/support'><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Send Support Message</button></form></div>"
-  return page(uid,"Profile","profile",h)
+ uid=web_uid()
+ if not uid:return login_page()
+ b,s=bal(uid);me=q("SELECT username,email FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else"";uemail=me[1]if me and len(me)>1 and me[1]else"";refs=q("SELECT COUNT(*)FROM users WHERE ref_by=%s",(uid,),1)[0]
+ logs=q("SELECT COUNT(*)FROM log_stock WHERE buyer_id=%s AND status='sold'",(uid,),1)[0];nums=q("SELECT COUNT(*)FROM number_orders WHERE user_id=%s",(uid,),1)[0];boosts=q("SELECT COUNT(*)FROM boost_orders WHERE user_id=%s",(uid,),1)[0]
+ link=f"https://t.me/dLeoShopBot?start={uid}";v=q("SELECT status,role FROM vendors WHERE user_id=%s",(uid,),1);rl="super"if uname.lower()==SUPER else((v[1]or"vendor")if v and v[0]=="approved"else"pending"if v and v[0]=="pending"else"user");dash={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪","pending":"Vendor Application Pending ⏳"}.get(rl,"Become a Vendor 🏪")
+ h=f"<h1>Profile</h1><div class=card><span class=tag>@{esc(uname)}</span><h3>User ID: {uid}</h3><div class=row><span class=muted>Balance</span><b>₦{b:,}</b></div><div class=row><span class=muted>Total Spent</span><b>₦{s:,}</b></div></div><div class=grid style='margin-top:12px'><a class=card href='/my-logs'><span class=tag>Logs</span><h3>{logs} Orders</h3></a><a class=card href='/my-numbers'><span class=tag>Numbers</span><h3>{nums} Orders</h3></a><a class=card href='/my-boosts'><span class=tag>Boost</span><h3>{boosts} Orders</h3></a><a class=card href='/wallet'><span class=tag>Wallet</span><h3>₦{b:,}</h3></a></div><div class=card style='margin-top:12px'><h3>Refer & Earn</h3><p class=muted>Referrals: {refs}. Earn ₦100 when referral first funds.</p><input readonly value='{link}' onclick='this.select()'><button class=btn onclick=\"navigator.clipboard.writeText('{link}');this.innerText='Copied ✅'\">Copy Referral Link</button></div><div class=card style='margin-top:12px'><h3>Email Login</h3><p class=muted>{'Current email: '+esc(uemail) if uemail else 'Add email and password so you can log in without Telegram.'}</p><form method=post action='/set-email'><label>Email</label><input type=email name=email required value='{esc(uemail)}'><label>Password</label><input type=password name=password required minlength=6><button class=btn>Save Email & Password</button></form></div><a class=btn href='/dashboard'>{dash}</a><a class='btn btn2' href='/logout'>Log Out 🚪</a><div class=card style='margin-top:12px'><h3>Support</h3><form method=post action='/support'><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Send Support Message</button></form></div>"
+ return page(uid,"Profile","profile",h)
 @web.route("/logout")
 def web_logout():
  resp=make_response(redirect("/"));resp.delete_cookie("dleo_uid");return resp
@@ -1157,28 +1157,327 @@ def web_dashboard():
   h="<h1>Become a Vendor 🏪</h1><p class=sub>Sell logs and earn 80% after 24hrs.</p><div class=card><form method=post action='/become-vendor'><label>Full Name</label><input name=full_name required><label>WhatsApp Number</label><input name=whatsapp_number required><label>Calling Number</label><input name=calling_number required><label>Bank Name</label><input name=bank_name required><label>Account Number</label><input name=account_number required inputmode=numeric><label>Account Name</label><input name=account_name required><button class=btn>Apply ✅</button></form></div>"
  elif rl=="pending":h="<h1>Vendor Application ⏳</h1><div class=card>Your application dey pending approval.<a class=btn href='/profile'>Back to Profile</a></div>"
  else:
-  title={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"super":100,"coadmin":90,"vendor":80}[rl];titles=q("SELECT COUNT(*)FROM log_products WHERE vendor_id=%s",(uid,),1)[0];stock=q("SELECT COUNT(*)FROM log_stock s JOIN log_products p ON p.id=s.product_id WHERE p.vendor_id=%s AND s.status='available'",(uid,),1)[0];sales=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s",(uid,),1);pend=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s AND status='pending'",(uid,),1);extra="";btns="<div class=grid style='margin-top:12px'><a class=card href='/dashboard/add-log'><h3>Add Log Stock 🪵</h3></a><a class=card href='/dashboard/my-logs'><h3>My Logs 📋</h3></a><a class=card href='/dashboard/my-categories'><h3>My Categories 🗂️</h3></a><a class=card href='/dashboard/my-stats'><h3>My Stats 📊</h3></a><a class=card href='/dashboard/sales'><h3>Sales History 🧾</h3></a><a class=card href='/dashboard/edit-details'><h3>Edit Details 🏦</h3></a></div>"
+  title={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"super":100,"coadmin":90,"vendor":80}[rl];titles=q("SELECT COUNT(*)FROM log_products WHERE vendor_id=%s",(uid,),1)[0];stock=q("SELECT COUNT(*)FROM log_stock s JOIN log_products p ON p.id=s.product_id WHERE p.vendor_id=%s AND s.status='available'",(uid,),1)[0];sales=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s",(uid,),1);pend=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s AND status!='paid'",(uid,),1);extra="";btns="<div class=grid style='margin-top:12px'><a class=card href='/dashboard/add-log'><h3>Add Log Stock 🪵</h3></a><a class=card href='/dashboard/my-logs'><h3>My Logs 📋</h3></a><a class=card href='/dashboard/my-categories'><h3>My Categories 🗂️</h3></a><a class=card href='/dashboard/my-stats'><h3>My Stats 📊</h3></a><a class=card href='/dashboard/sales'><h3>Sales History 🧾</h3></a><a class=card href='/dashboard/edit-details'><h3>Edit Details 🏦</h3></a></div>"
   if rl=="super":btns+="<h2>Admin Controls</h2><div class=grid><a class=card href='/dashboard/users'><h3>Manage Users 👥</h3></a><a class=card href='/dashboard/admins'><h3>Manage Admins 🛡️</h3></a><a class=card href='/dashboard/vendors'><h3>Manage Vendors 🏪</h3></a><a class=card href='/dashboard/payouts'><h3>Pending Payouts 💸</h3></a><a class=card href='/dashboard/bulk-price'><h3>Bulk Price 📝</h3></a><a class=card href='/dashboard/bulk-balance'><h3>Bulk Balance 💰</h3></a><a class=card href='/dashboard/rates'><h3>Set Rates 💲</h3></a><a class=card href='/dashboard/stats'><h3>Stats 📊</h3></a><a class=card href='/dashboard/admin-sales'><h3>Admin Sales History 🧾</h3></a><a class=card href='/dashboard/categories'><h3>Manage Categories 🗂️</h3></a><a class=card href='/dashboard/broadcast'><h3>Broadcast 📢</h3></a></div>"
   if rl in("super","coadmin"):
-   users=q("SELECT COUNT(*)FROM users",(),1)[0];apps=q("SELECT COUNT(*)FROM vendors WHERE status='pending'",(),1)[0];allpend=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE status='pending'",(),1);extra=f"<div class=row><span class=muted>Total Users</span><b>{users}</b></div><div class=row><span class=muted>Pending Vendor Applications</span><b>{apps}</b></div><div class=row><span class=muted>All Pending Payouts</span><b>{allpend[0]} (₦{allpend[1]:,})</b></div>"
+   users=q("SELECT COUNT(*)FROM users",(),1)[0];apps=q("SELECT COUNT(*)FROM vendors WHERE status='pending'",(),1)[0];allpend=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE status!='paid'",(),1);extra=f"<div class=row><span class=muted>Total Users</span><b>{users}</b></div><div class=row><span class=muted>Pending Vendor Applications</span><b>{apps}</b></div><div class=row><span class=muted>All Pending Payouts</span><b>{allpend[0]} (₦{allpend[1]:,})</b></div>"
   h=f"<h1>{title}</h1><p class=sub>Your earning rate: {pct}%</p><div class=card><div class=row><span class=muted>My Log Titles</span><b>{titles}</b></div><div class=row><span class=muted>Available Backend</span><b>{stock}</b></div><div class=row><span class=muted>Sales</span><b>{sales[0]}</b></div><div class=row><span class=muted>Total Earnings</span><b>₦{sales[1]:,}</b></div><div class=row><span class=muted>My Pending Payouts</span><b>{pend[0]} (₦{pend[1]:,})</b></div>{extra}</div>{btns}<a class='btn btn2' href='/profile'>Back to Profile</a>"
- return page(uid,"Dashboard","profile",h)
+ return page(uid,"Dashboard","dashboard",h)
 @web.route("/become-vendor",methods=["POST"])
 def web_become_vendor():
  uid=web_uid()
  if not uid:return redirect("/")
  f=request.form;vals=[f.get(k,"").strip()for k in("full_name","whatsapp_number","calling_number","bank_name","account_number","account_name")];me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
- if not all(vals):return page(uid,"Become a Vendor","profile","<div class=card>❌ Fill all fields.<a class=btn href='/dashboard'>Back</a></div>")
+  if not all(vals):return page(uid,"Become a Vendor","profile","<div class=card>❌ Fill all fields.<a class=btn href='/dashboard'>Back</a></div>")
  q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name)VALUES(%s,%s,'pending','vendor',%s,%s,%s,%s,%s,%s)ON CONFLICT(user_id)DO UPDATE SET username=EXCLUDED.username,status='pending',role='vendor',full_name=EXCLUDED.full_name,whatsapp_number=EXCLUDED.whatsapp_number,calling_number=EXCLUDED.calling_number,bank_name=EXCLUDED.bank_name,account_number=EXCLUDED.account_number,account_name=EXCLUDED.account_name",(uid,uname,*vals));CACHE.pop(f"role:{uid}",None);sup=super_id()
  if sup:send(sup,f"🏪 VENDOR APPLICATION (Website)\n@{uname} ({uid})\nName: {vals[0]}\nWhatsApp: {vals[1]}\nCalling: {vals[2]}\nBank: {vals[3]}\nAccount Number: {vals[4]}\nAccount Name: {vals[5]}")
  return page(uid,"Become a Vendor","profile","<div class=card>✅ Application submitted. Admin go review am.<a class=btn href='/profile'>Back to Profile</a></div>")
-@web.route("/support",methods=["POST"])
+def tx(uid,amt,typ,note):
+ try:q("INSERT INTO transactions(user_id,amount,type,note,created_at)VALUES(%s,%s,%s,%s,%s)",(uid,amt,typ,note,now()))
+ except Exception as e:print("TX",repr(e),flush=True)
+@web.route("/guest")
+def web_guest():
+ uid=web_uid()
+ if uid:return redirect("/")
+ uid=-secrets.randbelow(900000000)-100000000
+ q("INSERT INTO users(user_id,username)VALUES(%s,%s)",(uid,"guest_"+str(abs(uid))[-6:]))
+ return set_login(uid)
+def support_init():
+ q("CREATE TABLE IF NOT EXISTS support_tickets(id SERIAL PRIMARY KEY,user_id BIGINT,subject TEXT,status TEXT DEFAULT 'open',created_at TEXT)")
+ q("CREATE TABLE IF NOT EXISTS support_messages(id SERIAL PRIMARY KEY,ticket_id INT,sender_id BIGINT,is_admin BOOLEAN DEFAULT FALSE,message TEXT,created_at TEXT)")
+def web_role(uid):
+ me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
+ if uname.lower()==SUPER:return"super",uname
+ v=q("SELECT status,role FROM vendors WHERE user_id=%s",(uid,),1)
+ return((v[1]or"vendor")if v and v[0]=="approved"else"pending"if v and v[0]=="pending"else"user"),uname
+@web.route("/support",methods=["GET","POST"])
 def web_support():
-  uid=web_uid()
-  if not uid:return redirect("/")
-  msg=request.form.get("message","").strip();sup=super_id()
-  if msg and sup:send(sup,f"🎧 Website Support\nUser {uid}\nBalance: ₦{bal(uid)[0]:,}\n\n{msg}")
-  return page(uid,"Profile","profile","<div class=card>✅ Support message sent.<a class=btn href='/profile'>Back to Profile</a></div>")
+ uid=web_uid()
+ if not uid:return login_page()
+ support_init();rl,uname=web_role(uid)
+ if request.method=="POST":
+  msg=request.form.get("message","").strip();subj=request.form.get("subject","Support").strip()or"Support"
+  if msg:
+   tid=q("INSERT INTO support_tickets(user_id,subject,status,created_at)VALUES(%s,%s,'open',%s)RETURNING id",(uid,subj,now()),1)[0]
+   q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at)VALUES(%s,%s,FALSE,%s,%s)",(tid,uid,msg,now()))
+   sup=super_id()
+   if sup:send(sup,f"🎧 Website Support Ticket #{tid}\n@{uname} ({uid})\n{subj}\n\n{msg}\n\nReply on website: /support/{tid}")
+   return redirect(f"/support/{tid}")
+ rows=q("SELECT id,subject,status,created_at,user_id FROM support_tickets WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+ if rl=="super":rows=q("SELECT id,subject,status,created_at,user_id FROM support_tickets ORDER BY id DESC LIMIT 50")or[]
+ h="<h1>Support 🎧</h1><p class=sub>Create a ticket. Admin reply go show here.</p><div class=card><form method=post><label>Subject</label><input name=subject placeholder='Payment, number, log, boost...'><label>Message</label><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Create Ticket</button></form></div><h2>My Tickets</h2>"
+ if not rows:h+="<div class=card>No ticket yet.</div>"
+ for tid,subj,status,created,owner in rows:h+=f"<a class=list href='/support/{tid}'><span class=tag>{esc(status)}</span><h3>#{tid} {esc(subj)}</h3><div class=muted>User {owner} • {esc(str(created or'')[:16])}</div></a>"
+ return page(uid,"Support","support",h)
+@web.route("/support/<int:tid>",methods=["GET","POST"])
+def web_support_ticket(tid):
+ uid=web_uid()
+ if not uid:return login_page()
+ support_init();rl,uname=web_role(uid);t=q("SELECT user_id,subject,status,created_at FROM support_tickets WHERE id=%s",(tid,),1)
+ if not t or(t[0]!=uid and rl!="super"):return page(uid,"Support","support","<div class=card>❌ Ticket not found.<a class=btn href='/support'>Back</a></div>")
+ if request.method=="POST":
+  msg=request.form.get("message","").strip()
+  if msg:
+   q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at)VALUES(%s,%s,%s,%s,%s)",(tid,uid,rl=="super",msg,now()))
+   if rl=="super":send(t[0],f"🎧 Support Reply\nTicket #{tid}: {t[1]}\n\n{msg}\n\nOpen website Support to reply.")
+   else:
+    sup=super_id()
+    if sup:send(sup,f"🎧 Support Ticket #{tid} Reply\n@{uname} ({uid})\n\n{msg}")
+  return redirect(f"/support/{tid}")
+ msgs=q("SELECT sender_id,is_admin,message,created_at FROM support_messages WHERE ticket_id=%s ORDER BY id",(tid,))or[]
+ h=f"<h1>Ticket #{tid}</h1><p class=sub>{esc(t[1])} • {esc(t[2])}</p>"
+ for sender,is_admin,msg,created in msgs:h+=f"<div class=card style='margin:10px 0'><span class=tag>{'Admin'if is_admin else'You'}</span><pre>{esc(msg)}</pre><div class=muted>{esc(str(created or'')[:16])}</div></div>"
+ h+="<div class=card><form method=post><label>Reply</label><textarea name=message required rows=4></textarea><button class=btn>Send Reply</button></form></div><a class='btn btn2' href='/support'>Back to Support</a>"
+ return page(uid,"Support","support",h)
+def dash_guard(uid,admin=False):
+ rl,uname=web_role(uid)
+ if admin and rl!="super":return None
+ if rl not in("super","coadmin","vendor"):return None
+ return rl,uname
+@web.route("/dashboard/add-log",methods=["GET","POST"])
+def dash_add_log():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid):return redirect("/dashboard")
+ if request.method=="POST":
+  cat=request.form.get("category","").strip();title=request.form.get("title","").strip();price=int(re.sub(r"[^0-9]","",request.form.get("price",""))or 0);backs=[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()]
+  if not cat or not title or price<=0 or not backs:return page(uid,"Add Log","dashboard","<div class=card>❌ Fill category, title, price and backend.<a class=btn href='/dashboard/add-log'>Back</a></div>")
+  pid=q("INSERT INTO log_products(category,title,price,vendor_id,status)VALUES(%s,%s,%s,%s,'active')RETURNING id",(cat,title,price,uid),1)[0]
+  for line in backs:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
+  return page(uid,"Add Log","dashboard",f"<div class=card>✅ Log added.<br>{esc(cat)} | {esc(title)} | ₦{price:,}<br>Backend: {len(backs)}<a class=btn href='/dashboard/my-logs'>My Logs</a></div>")
+ cats=q("SELECT name FROM log_categories ORDER BY name")or[]
+ opts="".join(f"<option>{esc(c[0])}</option>"for c in cats)
+ h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Price Per Log</label><input name=price type=number required min=1><label>Backend Logs, one per line</label><textarea name=backends required rows=8></textarea><button class=btn>Add Log</button></form></div>"
+ return page(uid,"Add Log","dashboard",h)
+@web.route("/dashboard/my-logs")
+def dash_my_logs():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid):return redirect("/dashboard")
+ rows=q("SELECT p.id,p.category,p.title,p.price,COALESCE(p.status,'active'),COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'WHERE p.vendor_id=%s GROUP BY p.id ORDER BY p.id DESC",(uid,))or[]
+ h="<h1>My Logs 📋</h1><a class=btn href='/dashboard/add-log'>Add Log Stock 🪵</a>"
+ if not rows:h+="<div class=card style='margin-top:12px'>No logs yet.</div>"
+ for pid,cat,title,price,status,n in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(cat)} • {esc(status)}</span><h3>{esc(title)}</h3><div class=price>₦{price:,}</div><p class=muted>Backend available: {n}</p><form method=post action='/dashboard/my-logs/{pid}/toggle'><button class='btn btn2'>{'Pause'if status=='active'else'Resume'} Title</button></form><form method=post action='/dashboard/my-logs/{pid}/add'><label>Add Backend, one per line</label><textarea name=backends rows=3></textarea><button class=btn>Add Backend</button></form><form method=post action='/dashboard/my-logs/{pid}/delete' onsubmit=\"return confirm('Delete this title?')\"><button class='btn btn2'>Delete Title 🗑️</button></form></div>"
+ return page(uid,"My Logs","dashboard",h)
+@web.route("/dashboard/my-logs/<int:pid>/<action>",methods=["POST"])
+def dash_my_log_action(pid,action):
+ uid=web_uid()
+ if not uid:return redirect("/")
+ if action=="toggle":
+  r=q("SELECT COALESCE(status,'active')FROM log_products WHERE id=%s AND vendor_id=%s",(pid,uid),1);ns="paused"if r and r[0]=="active"else"active";q("UPDATE log_products SET status=%s WHERE id=%s AND vendor_id=%s",(ns,pid,uid))
+ elif action=="add":
+  if q("SELECT 1 FROM log_products WHERE id=%s AND vendor_id=%s",(pid,uid),1):
+   for line in[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()]:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
+ elif action=="delete":
+  q("DELETE FROM log_stock WHERE product_id=%s AND product_id IN(SELECT id FROM log_products WHERE vendor_id=%s)",(pid,uid));q("DELETE FROM log_products WHERE id=%s AND vendor_id=%s",(pid,uid))
+ return redirect("/dashboard/my-logs")
+@web.route("/dashboard/my-categories")
+def dash_my_cats():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid):return redirect("/dashboard")
+ rows=q("SELECT p.category,COALESCE(cs.status,'active'),COUNT(DISTINCT p.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.vendor_id=%s GROUP BY p.category,cs.status ORDER BY p.category",(uid,))or[]
+ h="<h1>My Categories 🗂️</h1>"
+ if not rows:h+="<div class=card>No categories yet.</div>"
+ for cat,status,n in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(cat)}</h3><p class=muted>Your titles: {n}</p><form method=post action='/dashboard/my-categories/toggle'><input type=hidden name=category value='{esc(cat)}'><button class='btn btn2'>{'Pause'if status=='active'else'Resume'} Category</button></form></div>"
+ return page(uid,"My Categories","dashboard",h)
+@web.route("/dashboard/my-categories/toggle",methods=["POST"])
+def dash_my_cat_toggle():
+ uid=web_uid();cat=request.form.get("category","")
+ r=q("SELECT status FROM category_status WHERE owner_id=%s AND category=%s",(uid,cat),1);ns="paused"if(r[0]if r else"active")=="active"else"active"
+ q("INSERT INTO category_status(owner_id,category,status)VALUES(%s,%s,%s)ON CONFLICT(owner_id,category)DO UPDATE SET status=EXCLUDED.status",(uid,cat,ns));return redirect("/dashboard/my-categories")
+@web.route("/dashboard/my-stats")
+def dash_my_stats():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid):return redirect("/dashboard")
+ t=q("SELECT COUNT(*),COALESCE(SUM(sale_price),0),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s",(uid,),1);p=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s AND status='paid'",(uid,),1);pend=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s AND status!='paid'",(uid,),1)
+ h=f"<h1>My Stats 📊</h1><div class=card><div class=row><span class=muted>Sales</span><b>{t[0]}</b></div><div class=row><span class=muted>Sale Amount</span><b>₦{t[1]:,}</b></div><div class=row><span class=muted>Earnings</span><b>₦{t[2]:,}</b></div><div class=row><span class=muted>Paid</span><b>{p[0]} (₦{p[1]:,})</b></div><div class=row><span class=muted>Pending</span><b>{pend[0]} (₦{pend[1]:,})</b></div></div>"
+ return page(uid,"My Stats","dashboard",h)
+@web.route("/dashboard/sales")
+def dash_sales():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid):return redirect("/dashboard")
+ rows=q("SELECT id,order_details,sale_price,percent,amount,status,created_at FROM payouts WHERE owner_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+ h="<h1>Sales History 🧾</h1>"
+ if not rows:h+="<div class=card>No sales yet.</div>"
+ for pid,det,sale,pct,amt,status,created in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><pre>{esc(det)}</pre><p>Sale ₦{sale:,} • Earning ({pct}%) ₦{amt:,}</p><p class=muted>Payout {pid} • {esc(str(created or'')[:16])}</p></div>"
+ return page(uid,"Sales","dashboard",h)
+@web.route("/dashboard/edit-details",methods=["GET","POST"])
+def dash_edit():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid):return redirect("/dashboard")
+ if request.method=="POST":
+  vals=[request.form.get(k,"").strip()for k in("full_name","whatsapp_number","calling_number","bank_name","account_number","account_name")]
+  q("UPDATE vendors SET full_name=%s,whatsapp_number=%s,calling_number=%s,bank_name=%s,account_number=%s,account_name=%s WHERE user_id=%s",(*vals,uid));return redirect("/dashboard")
+ r=q("SELECT full_name,whatsapp_number,calling_number,bank_name,account_number,account_name FROM vendors WHERE user_id=%s",(uid,),1)or("","","","","","")
+ labels=["Full Name","WhatsApp Number","Calling Number","Bank Name","Account Number","Account Name"];keys=["full_name","whatsapp_number","calling_number","bank_name","account_number","account_name"]
+ h="<h1>Edit Details 🏦</h1><div class=card><form method=post>"+"".join(f"<label>{labels[i]}</label><input name={keys[i]} value='{esc(r[i])}' required>"for i in range(6))+"<button class=btn>Save Details</button></form></div>"
+ return page(uid,"Edit Details","dashboard",h)
+@web.route("/dashboard/users")
+def dash_users():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ s=request.args.get("q","").strip().lower();rows=q("SELECT user_id,username,balance,spent,COALESCE(banned,FALSE),COALESCE(restricted,FALSE)FROM users ORDER BY user_id DESC LIMIT 100")or[]
+ if s:rows=[r for r in rows if s in str(r[0])or s in str(r[1]or"").lower()]
+ h=f"<h1>Manage Users 👥</h1><form><input name=q value='{esc(s)}' placeholder='Search ID or username...'></form>"
+ for user_id,uname,b,spent,banned,restricted in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>@{esc(uname)} • {user_id}</span><p>Balance ₦{(b or 0):,} • Spent ₦{(spent or 0):,}</p><p class=muted>Banned: {banned} • Restricted: {restricted}</p><form method=post action='/dashboard/users/{user_id}/balance'><input name=amount type=number placeholder='Amount, negative to remove'><button class=btn>Update Balance</button></form><form method=post action='/dashboard/users/{user_id}/ban'><button class='btn btn2'>Ban / Unban</button></form><form method=post action='/dashboard/users/{user_id}/restrict'><button class='btn btn2'>Restrict 24h / Unrestrict</button></form></div>"
+ return page(uid,"Users","dashboard",h)
+@web.route("/dashboard/users/<int:target>/<action>",methods=["POST"])
+def dash_user_action(target,action):
+ uid=web_uid()
+ if not uid or not dash_guard(uid,True):return redirect("/dashboard")
+ if action=="balance":
+  amt=int(request.form.get("amount","0")or 0);credit(target,amt,"Admin balance");send(target,f"Wallet💰 Admin updated balance by ₦{amt:,}. New: ₦{bal(target)[0]:,}")
+ elif action=="ban":q("UPDATE users SET banned=NOT COALESCE(banned,FALSE)WHERE user_id=%s",(target,));CACHE.pop(f"flags:{target}",None)
+ elif action=="restrict":
+  if flags(target)[1]:q("UPDATE users SET restricted=FALSE,restrict_until=NULL WHERE user_id=%s",(target,))
+  else:q("UPDATE users SET restricted=TRUE,restrict_until=%s WHERE user_id=%s",((datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(),target))
+  CACHE.pop(f"flags:{target}",None)
+ return redirect("/dashboard/users")
+@web.route("/dashboard/admins",methods=["GET","POST"])
+def dash_admins():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ if request.method=="POST":
+  target=request.form.get("user_id","").strip()
+  if target.isdigit():add_coadmin(int(target));send(int(target),"✅ You are now co-admin, 90% after 24hrs.")
+  return redirect("/dashboard/admins")
+ rows=q("SELECT user_id,username FROM vendors WHERE role='coadmin'AND status='approved'")or[]
+ h="<h1>Manage Admins 🛡️</h1><div class=card><form method=post><label>Co-Admin USER ID</label><input name=user_id required><button class=btn>Add Co-Admin</button></form></div>"
+ for user_id,uname in rows:h+=f"<div class=card style='margin:10px 0'><h3>@{esc(uname)}</h3><p class=muted>{user_id}</p><form method=post action='/dashboard/admins/{user_id}/remove'><button class='btn btn2'>Remove Co-Admin</button></form></div>"
+ return page(uid,"Admins","dashboard",h)
+@web.route("/dashboard/admins/<int:target>/remove",methods=["POST"])
+def dash_admin_remove(target):
+ uid=web_uid()
+ if uid and dash_guard(uid,True):q("UPDATE vendors SET role='vendor',status='removed'WHERE user_id=%s",(target,));CACHE.pop(f"role:{target}",None)
+ return redirect("/dashboard/admins")
+@web.route("/dashboard/vendors")
+def dash_vendors():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ rows=q("SELECT user_id,username,status,full_name,whatsapp_number,bank_name,account_number,account_name FROM vendors WHERE COALESCE(role,'vendor')='vendor'ORDER BY user_id DESC LIMIT 100")or[]
+ h="<h1>Manage Vendors 🏪</h1>"
+ if not rows:h+="<div class=card>No vendors yet.</div>"
+ for user_id,uname,status,name,wa,bank,accno,accname in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>@{esc(uname)} ({user_id})</h3><p class=muted>{esc(name)} • {esc(wa)}<br>{esc(bank)} • {esc(accno)} • {esc(accname)}</p><form method=post action='/dashboard/vendors/{user_id}/approve'><button class=btn>Approve ✅</button></form><form method=post action='/dashboard/vendors/{user_id}/reject'><button class='btn btn2'>Reject ❌</button></form><form method=post action='/dashboard/vendors/{user_id}/remove'><button class='btn btn2'>Remove Vendor</button></form></div>"
+ return page(uid,"Vendors","dashboard",h)
+@web.route("/dashboard/vendors/<int:target>/<action>",methods=["POST"])
+def dash_vendor_action(target,action):
+ uid=web_uid()
+ if not uid or not dash_guard(uid,True):return redirect("/dashboard")
+ status={"approve":"approved","reject":"rejected","remove":"removed"}.get(action)
+ if status:q("UPDATE vendors SET status=%s,role='vendor'WHERE user_id=%s",(status,target));CACHE.pop(f"role:{target}",None);send(target,f"🏪 Vendor status: {status}.")
+ return redirect("/dashboard/vendors")
+@web.route("/dashboard/payouts")
+def dash_payouts():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ rows=q("SELECT id,owner_id,role,order_details,sale_price,percent,amount,status,bank_details FROM payouts WHERE status!='paid'ORDER BY id DESC LIMIT 50")or[]
+ h="<h1>Pending Payouts 💸</h1>"
+ if not rows:h+="<div class=card>No pending payout.</div>"
+ for pid,owner,rl,det,sale,pct,amt,status,bank in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>Payout {pid} • Owner {owner} ({esc(rl)})</h3><pre>{esc(det)}</pre><p>Sale ₦{sale:,} • Earning ({pct}%) ₦{amt:,}</p><pre>{esc(bank or'')}</pre><form method=post action='/dashboard/payouts/{pid}/paid'><button class=btn>Mark as Paid ✅</button></form></div>"
+ return page(uid,"Payouts","dashboard",h)
+@web.route("/dashboard/payouts/<int:pid>/paid",methods=["POST"])
+def dash_payout_paid(pid):
+ uid=web_uid()
+ if uid and dash_guard(uid,True):
+  r=q("SELECT owner_id,amount,status FROM payouts WHERE id=%s",(pid,),1)
+  if r and r[2]!="paid":q("UPDATE payouts SET status='paid'WHERE id=%s",(pid,));send(r[0],f"✅ Payment Done\nPayout ID: {pid}\nAmount: ₦{r[1]:,}")
+ return redirect("/dashboard/payouts")
+@web.route("/dashboard/bulk-price",methods=["GET","POST"])
+def dash_bulk_price():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ if request.method=="POST":
+  text=request.form.get("text","").strip()
+  if text=="0":q("DELETE FROM number_prices")
+  else:
+   for line in text.splitlines():
+    p=[x.strip()for x in line.split("|")]
+    if len(p)==4:
+     country=ALIAS.get(p[0].lower(),p[0].lower().replace(" ",""));platform=ALIAS.get(p[1].lower(),p[1].lower())
+     q("INSERT INTO number_prices(country,platform,server,price)VALUES(%s,%s,%s,%s)ON CONFLICT(country,platform,server)DO UPDATE SET price=EXCLUDED.price",(country,platform,p[2].lower(),int(re.sub(r"[^0-9]","",p[3])or 0)))
+  CACHE.clear();return redirect("/dashboard")
+ h="<h1>Bulk Price 📝</h1><div class=card><form method=post><label>One per line: Usa | WhatsApp | server 1 | 3400. Send 0 to clear all.</label><textarea name=text rows=8></textarea><button class=btn>Save Bulk Prices</button></form></div>"
+ return page(uid,"Bulk Price","dashboard",h)
+@web.route("/dashboard/bulk-balance",methods=["GET","POST"])
+def dash_bulk_balance():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ if request.method=="POST":
+  for line in request.form.get("text","").splitlines():
+   p=[x.strip()for x in line.split("|")]
+   if len(p)==2 and p[0].isdigit():credit(int(p[0]),int(p[1]),"Admin bulk");send(int(p[0]),f"Wallet💰 Balance updated by ₦{int(p[1]):,}. New: ₦{bal(int(p[0]))[0]:,}")
+  return redirect("/dashboard")
+ h="<h1>Bulk Balance 💰</h1><div class=card><form method=post><label>One per line: 123456789 | 5000</label><textarea name=text rows=8></textarea><button class=btn>Update Balances</button></form></div>"
+ return page(uid,"Bulk Balance","dashboard",h)
+@web.route("/dashboard/rates",methods=["GET","POST"])
+def dash_rates():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ if request.method=="POST":
+  for k in("FIVESIM_RATE","FIVESIM_PROFIT","GLOBERBOOST_RATE","GLOBERBOOST_PROFIT"):
+   v=request.form.get(k,"").strip()
+   if v:q("INSERT INTO settings(key,value)VALUES(%s,%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(k,v))
+  CACHE.clear();return redirect("/dashboard")
+ h="<h1>Set Rates 💲</h1><div class=card><form method=post>"+"".join(f"<label>{k}</label><input name={k} value='{setting(k):g}'>"for k in("FIVESIM_RATE","FIVESIM_PROFIT","GLOBERBOOST_RATE","GLOBERBOOST_PROFIT"))+"<button class=btn>Save Rates</button></form></div>"
+ return page(uid,"Rates","dashboard",h)
+@web.route("/dashboard/stats")
+def dash_stats():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ h=f"<h1>Stats 📊</h1><div class=card><div class=row><span class=muted>Users</span><b>{q('SELECT COUNT(*)FROM users',(),1)[0]}</b></div><div class=row><span class=muted>Numbers</span><b>{q('SELECT COUNT(*)FROM number_orders',(),1)[0]}</b></div><div class=row><span class=muted>Boost</span><b>{q('SELECT COUNT(*)FROM boost_orders',(),1)[0]}</b></div><div class=row><span class=muted>Log Stock</span><b>{q('SELECT COUNT(*)FROM log_stock WHERE status=%s',('available',),1)[0]}</b></div></div>"
+ return page(uid,"Stats","dashboard",h)
+@web.route("/dashboard/admin-sales")
+def dash_admin_sales():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ rows=q("SELECT id,owner_id,role,order_details,sale_price,amount,status,created_at FROM payouts ORDER BY id DESC LIMIT 30")or[]
+ h="<h1>Admin Sales History 🧾</h1>"
+ if not rows:h+="<div class=card>No log payouts yet.</div>"
+ for pid,owner,rl,det,sale,amt,status,created in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>Payout {pid} • {owner} ({esc(rl)})</h3><pre>{esc(det)}</pre><p>Sale ₦{sale:,} • Earning ₦{amt:,}</p><p class=muted>{esc(str(created or'')[:16])}</p></div>"
+ return page(uid,"Admin Sales","dashboard",h)
+@web.route("/dashboard/categories",methods=["GET","POST"])
+def dash_categories():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ if request.method=="POST":
+  name=request.form.get("name","").strip()
+  if name and not q("SELECT id FROM log_categories WHERE lower(name)=lower(%s)",(name,),1):q("INSERT INTO log_categories(name)VALUES(%s)",(name,))
+  return redirect("/dashboard/categories")
+ rows=q("SELECT c.id,c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)GROUP BY c.id ORDER BY c.name")or[]
+ h="<h1>Manage Categories 🗂️</h1><div class=card><form method=post><label>New Category</label><input name=name required><button class=btn>Add Category ➕</button></form></div>"
+ for cid,name,n in rows:h+=f"<div class=card style='margin:10px 0'><h3>{esc(name)} ({n})</h3>{'<form method=post action=/dashboard/categories/'+str(cid)+'/delete><button class=\"btn btn2\">Remove Category 🗑️</button></form>'if not n else'<p class=muted>Remove titles first before deleting.</p>'}</div>"
+ return page(uid,"Categories","dashboard",h)
+@web.route("/dashboard/categories/<int:cid>/delete",methods=["POST"])
+def dash_category_delete(cid):
+ uid=web_uid()
+ if uid and dash_guard(uid,True):q("DELETE FROM log_categories WHERE id=%s AND NOT EXISTS(SELECT 1 FROM log_products p JOIN log_categories c ON lower(p.category)=lower(c.name)WHERE c.id=%s)",(cid,cid))
+ return redirect("/dashboard/categories")
+@web.route("/dashboard/broadcast",methods=["GET","POST"])
+def dash_broadcast():
+ uid=web_uid()
+ if not uid:return login_page()
+ if not dash_guard(uid,True):return redirect("/dashboard")
+ if request.method=="POST":
+  text=request.form.get("message","").strip();sent=0
+  for(user_id,)in q("SELECT user_id FROM users WHERE user_id>0")or[]:
+   send(user_id,text);sent+=1
+  return page(uid,"Broadcast","dashboard",f"<div class=card>✅ Broadcast sent to {sent}.<a class=btn href='/dashboard'>Back</a></div>")
+ h="<h1>Broadcast 📢</h1><div class=card><form method=post><label>Message</label><textarea name=message required rows=6></textarea><button class=btn>Send Broadcast</button></form></div>"
+ return page(uid,"Broadcast","dashboard",h)
 @web.route("/paystack/callback")
 def pay_cb():
  ref=request.args.get("reference")or request.args.get("trxref")
@@ -1190,7 +1489,7 @@ def pay_hook():
  if d.get("event")=="charge.success":verify(d["data"]["reference"])
  return"ok"
 def main():
- init()
+ init();support_init()
  threading.Thread(target=lambda:web.run(host="0.0.0.0",port=int(os.getenv("PORT","10000"))),daemon=True).start()
  threading.Thread(target=low_loop,daemon=True).start();threading.Thread(target=payout_loop,daemon=True).start()
  threading.Thread(target=countries,daemon=True).start();threading.Thread(target=services,daemon=True).start()

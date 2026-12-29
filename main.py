@@ -725,6 +725,10 @@ async def msg(up,ctx):
   await up.message.reply_text("Search 🔍 Boost:",reply_markup=M(kb+nav("boost")));return
  if aw in("search_user","search_admin","search_vendor"):
   kind=aw.split("_")[1]+"s";ctx.user_data[kind+"_search"]=text;await up.message.reply_text("Search 🔍 ready:",reply_markup=M([[B("Open Result",callback_data=f"m_{kind}:0")]]+nav("admin")));return
+ if aw=="m_rcustom"and is_super(u):
+  uid=ctx.user_data.pop("target",None);mm=re.fullmatch(r"(\d+)\s*([hdm])",text.lower())
+  if not mm:await up.message.reply_text("❌ Send like 30m, 12h or 2d.",reply_markup=M(nav("admin")));return
+  hrs=int(mm.group(1))*{"m":1/60,"h":1,"d":24}[mm.group(2)];until=(datetime.now(timezone.utc)+timedelta(hours=hrs)).isoformat();q("UPDATE users SET restricted=TRUE,restrict_until=%s WHERE user_id=%s",(until,uid));CACHE.pop(f"flags:{uid}",None);send(uid,f"🚫 Restricted for {text.lower()}.");await up.message.reply_text(f"✅ Restricted for {text.lower()}.",reply_markup=M(nav("admin")));return
  if aw in("m_bal","m_balneg")and is_super(u):
   uid=ctx.user_data.pop("target",None);amt=int(re.sub(r"[^0-9]","",text)or 0);amt=-amt if aw=="m_balneg"else amt;credit(uid,amt,"Admin balance");send(uid,f"Wallet💰 Admin updated balance by ₦{amt:,}. New: ₦{bal(uid)[0]:,}");await up.message.reply_text("✅ Balance updated.",reply_markup=M(nav(f"m_user:{uid}")));return
  if aw=="m_add_admin"and is_super(u):

@@ -1061,6 +1061,66 @@ def web_my_boosts():
   for ext,title,link,qty,price,status,created in rows:
     h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><p class=muted>{esc(link)}</p><div class=row><span>Qty {qty:,}</span><span class=price>₦{price:,}</span></div><p class=muted>Order {esc(ext)} • {esc(str(created)[:16])}</p></div>"
   return page(uid,"My Boost","boost",h)
+ @web.route("/wallet")
+def web_wallet():
+  uid=web_uid()
+  if not uid:return login_page()
+  b,s=bal(uid);pays=q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST,ref DESC LIMIT 15",(uid,))or[];txs=q("SELECT amount,note,created_at FROM transactions WHERE user_id=%s ORDER BY id DESC LIMIT 15",(uid,))or[]
+  h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span></section><div class=card><h3>Add Funds</h3><p class=muted>Minimum ₦100. You go get Paystack bank account for exact amount.</p><form method=post action='/wallet/fund'><label>Amount</label><input name=amount type=number min=100 required placeholder='1000'><button class=btn>Generate Account</button></form></div><div class=grid style='margin-top:12px'><a class=card href='/my-numbers'><span class=tag>Orders</span><h3>My Numbers</h3></a><a class=card href='/my-boosts'><span class=tag>Orders</span><h3>My Boost</h3></a><a class=card href='/my-logs'><span class=tag>Orders</span><h3>My Logs</h3></a><a class=card href='/profile'><span class=tag>Account</span><h3>Profile</h3></a></div><h1>Funding History</h1>"
+  if not pays:h+="<div class=card>No funding yet.</div>"
+  for ref,amt,status,created in pays:
+    check=f"<a class='btn btn2' href='/wallet/check/{esc(ref)}'>Check Payment</a>"if status!="success"else""
+    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><div class=price>₦{(amt or 0):,}</div><p class=muted>{esc(ref)} • {esc(str(created or'')[:16])}</p>{check}</div>"
+  h+="<h1>Transactions</h1>"
+  if not txs:h+="<div class=card>No transactions yet.</div>"
+  for amt,note,created in txs:
+    h+=f"<div class=list><div class=row><b>{esc(note)}</b><span class='{'ok'if amt>0 else'bad'}'>{'₦'+format(amt,',')if amt>0 else'-₦'+format(abs(amt),',')}</span></div><div class=muted>{esc(str(created or'')[:16])}</div></div>"
+  return page(uid,"Wallet","wallet",h)
+@web.route("/wallet/fund",methods=["POST"])
+def web_wallet_fund():
+  uid=web_uid()
+  if not uid:return redirect("/")
+  amt=int(re.sub(r"[^0-9]","",request.form.get("amount",""))or 0)
+  if amt<100:return page(uid,"Wallet","wallet","<div class=card>❌ Minimum ₦100.<a class=btn href='/wallet'>Back</a></div>")
+  ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status,created_at)VALUES(%s,%s,%s,'pending',%s)",(ref,uid,amt,now()))
+  r=requests.post("https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{uid}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=20);res=r.json();d=res.get("data")or{}
+  if not res.get("status")or not d.get("account_number"):return page(uid,"Wallet","wallet",f"<div class=card>❌ {esc(res.get('message')or'Could not generate account')}<a class=btn href='/wallet'>Try Again</a></div>")
+  bank=(d.get("bank")or{}).get("name")or d.get("bank_name")or"Paystack"
+  h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])}</div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Transfer exact amount only. Account go expire soon.</p><a class=btn href='/wallet/check/{esc(ref)}'>I Don Pay, Check</a></div>"
+  return page(uid,"Add Funds","wallet",h)
+@web.route("/wallet/check/<ref>")
+def web_wallet_check(ref):
+  uid=web_uid()
+  if not uid:return redirect("/")
+  ok=verify(ref);b=bal(uid)[0]
+  h=f"<div class=card><h3>{'✅ Payment confirmed'if ok else'⏳ Payment not confirmed yet'}</h3><div class=price>Balance ₦{b:,}</div><a class=btn href='/wallet'>Back to Wallet</a>{''if ok else f'<a class=btn href=/wallet/check/{esc(ref)}>Check Again</a>'}</div>"
+  return page(uid,"Wallet","wallet",h)
+@web.route("/my-logs")
+def web_my_logs():
+  uid=web_uid()
+  if not uid:return login_page()
+  rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold'ORDER BY s.id DESC LIMIT 50",(uid,))or[]
+  h="<h1>My Logs</h1><p class=sub>All logs wey you don buy.</p>"
+  if not rows:h+="<div class=card>No logs purchased yet.<a class=btn href='/'>Buy Logs</a></div>"
+  for sid,cat,title,price,created,details in rows:
+    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(cat)}</span><h3>{esc(title)}</h3><p class=muted>Order {sid} • ₦{(price or 0):,} • {esc(str(created or'')[:16])}</p><pre>{esc(details)}</pre></div>"
+  return page(uid,"My Logs","profile",h)
+@web.route("/profile")
+def web_profile():
+  uid=web_uid()
+  if not uid:return login_page()
+  b,s=bal(uid);me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else"";refs=q("SELECT COUNT(*)FROM users WHERE ref_by=%s",(uid,),1)[0]
+  logs=q("SELECT COUNT(*)FROM log_stock WHERE buyer_id=%s AND status='sold'",(uid,),1)[0];nums=q("SELECT COUNT(*)FROM number_orders WHERE user_id=%s",(uid,),1)[0];boosts=q("SELECT COUNT(*)FROM boost_orders WHERE user_id=%s",(uid,),1)[0]
+  link=f"https://t.me/dLeoShopBot?start={uid}"
+  h=f"<h1>Profile</h1><div class=card><span class=tag>@{esc(uname)}</span><h3>User ID: {uid}</h3><div class=row><span class=muted>Balance</span><b>₦{b:,}</b></div><div class=row><span class=muted>Total Spent</span><b>₦{s:,}</b></div></div><div class=grid style='margin-top:12px'><a class=card href='/my-logs'><span class=tag>Logs</span><h3>{logs} Orders</h3></a><a class=card href='/my-numbers'><span class=tag>Numbers</span><h3>{nums} Orders</h3></a><a class=card href='/my-boosts'><span class=tag>Boost</span><h3>{boosts} Orders</h3></a><a class=card href='/wallet'><span class=tag>Wallet</span><h3>₦{b:,}</h3></a></div><div class=card style='margin-top:12px'><h3>Refer & Earn</h3><p class=muted>Referrals: {refs}. Earn ₦100 when referral first funds.</p><input readonly value='{link}' onclick='this.select()'><button class=btn onclick=\"navigator.clipboard.writeText('{link}');this.innerText='Copied ✅'\">Copy Referral Link</button></div><div class=card style='margin-top:12px'><h3>Support</h3><form method=post action='/support'><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Send Support Message</button></form></div>"
+  return page(uid,"Profile","profile",h)
+@web.route("/support",methods=["POST"])
+def web_support():
+  uid=web_uid()
+  if not uid:return redirect("/")
+  msg=request.form.get("message","").strip();sup=super_id()
+  if msg and sup:send(sup,f"🎧 Website Support\nUser {uid}\nBalance: ₦{bal(uid)[0]:,}\n\n{msg}")
+  return page(uid,"Profile","profile","<div class=card>✅ Support message sent.<a class=btn href='/profile'>Back to Profile</a></div>")
 @web.route("/paystack/callback")
 def pay_cb():
  ref=request.args.get("reference")or request.args.get("trxref")

@@ -375,7 +375,7 @@ async def cb(up,ctx):
  elif d.startswith("my_logs:"):
   page=int(d.split(":")[1]);rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
   per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
-  txt="🪵 Logs History\n\n"+("\n\n".join([f"Order ID: {sid}\n{c or '-'} | {ti or 'Deleted log'}\nPrice: ₦{pr or 0:,}\nDate: {(at or 'Not recorded')[:16].replace('T',' ')}\n\nDetails:\n{det}"for sid,c,ti,pr,at,det in chunk])or"No logs purchased yet.")
+  txt="🪵 Logs History\n\n"+("\n\n".join([f"Order ID: {sid}\n{c or '-'} | {ti or 'Deleted log'}\nPrice: ₦{pr or 0:,}\nDate: {(at or 'Not recorded')[:16].replace('T',' ')}\nDetails:\n{det}"for sid,c,ti,pr,at,det in chunk])or"No logs purchased yet.")
   await qq.edit_message_text(txt,reply_markup=M(nav("wallet",page,total,"my_logs")))
  elif d.startswith("viewlog:"):
   sid=int(d.split(":")[1]);r=q("SELECT p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.id=%s AND s.buyer_id=%s AND s.status='sold'",(sid,u.id),1)

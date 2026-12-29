@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>dLeo Plug</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img src="/static/logo.jpg" alt="dLeo Plug">
+    <div>
+      <strong>dLeo Plug</strong>
+      <small>Premium Store</small>
+    </div>
+  </div>
+  <button class="balance" onclick="showPage('wallet')">₦0.00 +</button>
+</header>
+
+<main>
+  <section id="page-home" class="page active">
+    <div class="hero">
+      <h1>Welcome 👋</h1>
+      <p>Buy logs fast and easy.</p>
+    </div>
+
+    <input class="search" type="search" placeholder="🔍 Search logs...">
+
+    <div class="chips">
+      <button class="chip active">All</button>
+      <button class="chip">Facebook</button>
+      <button class="chip">Instagram</button>
+      <button class="chip">TikTok</button>
+      <button class="chip">Gmail</button>
+    </div>
+
+    <h2>Available Logs</h2>
+    <div class="grid">
+      <article class="card">
+        <div class="icon">📘</div>
+        <h3>Facebook Log</h3>
+        <p>Stock: 25</p>
+        <strong class="price">₦2,500</strong>
+        <button class="buy">Buy Now</button>
+      </article>
+
+      <article class="card">
+        <div class="icon">📸</div>
+        <h3>Instagram Log</h3>
+        <p>Stock: 18</p>
+        <strong class="price">₦3,000</strong>
+        <button class="buy">Buy Now</button>
+      </article>
+    </div>
+  </section>
+
+  <section id="page-numbers" class="page">
+    <h1>📱 Buy Numbers</h1>
+    <label>Country</label>
+    <select><option>Select country</option></select>
+    <label>Platform</label>
+    <select><option>Select platform</option></select>
+    <label>Server</label>
+    <select><option>Select server</option></select>
+    <button class="main-btn">Buy Number</button>
+  </section>
+
+  <section id="page-boost" class="page">
+    <h1>🚀 Boost</h1>
+    <label>Platform</label>
+    <select><option>Select platform</option></select>
+    <label>Service</label>
+    <select><option>Select service</option></select>
+    <label>Quantity</label>
+    <input type="number" placeholder="1000">
+    <label>Link</label>
+    <input type="url" placeholder="Paste your link">
+    <button class="main-btn">Place Order</button>
+  </section>
+
+  <section id="page-wallet" class="page">
+    <h1>💰 Wallet</h1>
+    <div class="wallet-card">
+      <small>Available Balance</small>
+      <strong>₦0.00</strong>
+    </div>
+    <label>Amount</label>
+    <input type="number" placeholder="Enter amount">
+    <button class="main-btn">Fund Wallet</button>
+    <h2>Transactions</h2>
+    <p class="empty">No transaction yet.</p>
+  </section>
+
+  <section id="page-profile" class="page">
+    <h1>👤 Profile</h1>
+    <button class="menu-btn gold">🏪 Become a Vendor</button>
+    <button class="menu-btn">🛍️ My Purchases</button>
+    <button class="menu-btn">🔗 Link Telegram</button>
+    <button class="menu-btn">📧 Email & Password</button>
+    <button class="menu-btn">🛟 Support</button>
+    <button class="menu-btn">⚙️ Settings</button>
+  </section>
+</main>
+
+<nav class="bottom-nav">
+  <button class="nav-btn active" data-page="home" onclick="showPage('home')">🏠<span>Home</span></button>
+  <button class="nav-btn" data-page="numbers" onclick="showPage('numbers')">📱<span>Numbers</span></button>
+  <button class="nav-btn" data-page="boost" onclick="showPage('boost')">🚀<span>Boost</span></button>
+  <button class="nav-btn" data-page="wallet" onclick="showPage('wallet')">💰<span>Wallet</span></button>
+  <button class="nav-btn" data-page="profile" onclick="showPage('profile')">👤<span>Profile</span></button>
+</nav>
+
+</body>
+</html>

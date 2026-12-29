@@ -876,6 +876,7 @@ def home_page():
   btn=f"<form method=post action='/buy/{r[0]}' onsubmit=\"return confirm('Buy for ₦{r[3]:,}?')\"><button class=btn>Buy Now</button></form>"if r[4]else"<button class='btn btn2' disabled>Out of Stock</button>"
   h+=f"<article class='card item' data-cat='{esc(r[1])}'><span class=tag>{esc(r[1])}</span><h3>{esc(r[2])}</h3><div class=price>₦{r[3]:,}</div><div class=muted>Stock: {r[4]}</div>{btn}</article>"
  h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
+   h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
  return page(uid,"Home","home",h)
 @web.route("/buy/<int:pid>",methods=["POST"])
 def web_buy(pid):

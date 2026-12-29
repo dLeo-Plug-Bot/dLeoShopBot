@@ -994,7 +994,7 @@ def web_number_cancel(sid):
     if r.status_code==200:
       q("UPDATE number_orders SET status='cancelled'WHERE external_id=%s AND user_id=%s AND status='active'",(sid,uid));credit(uid,row[0],"Refund cancelled number")
   return redirect("/my-numbers")
- def web_poll_boost(oid):
+def web_poll_boost(oid):
   for _ in range(180):
     time.sleep(60);r=q("SELECT user_id,title,status,external_id,price,COALESCE(refunded,FALSE)FROM boost_orders WHERE id=%s",(oid,),1)
     if not r or r[2]=="completed":return

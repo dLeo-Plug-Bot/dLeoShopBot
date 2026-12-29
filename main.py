@@ -373,11 +373,10 @@ async def cb(up,ctx):
   await qq.edit_message_text("Pending Payouts 💸\n\n"+"\n\n".join(lines or["No pending payout."]),reply_markup=M(kb))
  elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")],[B("My Logs 🪵",callback_data="my_logs:0"),B("Funding History 💰",callback_data="funding_history:0")]]+nav(None)))
  elif d.startswith("my_logs:"):
-  page=int(d.split(":")[1]);rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
+  page=int(d.split(":")[1]);rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
   per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
-  kb=[[B(f"{c or 'Log'} | {ti or 'Deleted log'} - ₦{pr or 0:,}",callback_data=f"viewlog:{sid}")]for sid,c,ti,pr,at in chunk]
-  txt="🪵 Logs History\n\n"+("\n\n".join([f"Order ID: {sid}\n{c or '-'} | {ti or 'Deleted log'}\nPrice: ₦{pr or 0:,}\nDate: {(at or 'Not recorded')[:16].replace('T',' ')}"for sid,c,ti,pr,at in chunk])or"No logs purchased yet.")
-  await qq.edit_message_text(txt,reply_markup=M(kb+nav("wallet",page,total,"my_logs")))
+  txt="🪵 Logs History\n\n"+("\n\n".join([f"Order ID: {sid}\n{c or '-'} | {ti or 'Deleted log'}\nPrice: ₦{pr or 0:,}\nDate: {(at or 'Not recorded')[:16].replace('T',' ')}\n\nDetails:\n{det}"for sid,c,ti,pr,at,det in chunk])or"No logs purchased yet.")
+  await qq.edit_message_text(txt,reply_markup=M(nav("wallet",page,total,"my_logs")))
  elif d.startswith("viewlog:"):
   sid=int(d.split(":")[1]);r=q("SELECT p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.id=%s AND s.buyer_id=%s AND s.status='sold'",(sid,u.id),1)
   if not r:await qq.edit_message_text("❌ Log not found.",reply_markup=M(nav("my_logs:0")));return

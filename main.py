@@ -994,6 +994,73 @@ def web_number_cancel(sid):
     if r.status_code==200:
       q("UPDATE number_orders SET status='cancelled'WHERE external_id=%s AND user_id=%s AND status='active'",(sid,uid));credit(uid,row[0],"Refund cancelled number")
   return redirect("/my-numbers")
+ def web_poll_boost(oid):
+  for _ in range(180):
+    time.sleep(60);r=q("SELECT user_id,title,status,external_id,price,COALESCE(refunded,FALSE)FROM boost_orders WHERE id=%s",(oid,),1)
+    if not r or r[2]=="completed":return
+    try:
+      d=globe("status",order=r[3]);s=str(d.get("status","")).lower()if isinstance(d,dict)else""
+      if s:q("UPDATE boost_orders SET status=%s WHERE id=%s",(s,oid))
+      if s in("canceled","cancelled")and not r[5]:
+        q("UPDATE boost_orders SET refunded=TRUE WHERE id=%s AND COALESCE(refunded,FALSE)=FALSE",(oid,));credit(r[0],r[4],"Boost canceled refund");send(r[0],f"🚀 Boost canceled. ₦{r[4]:,} refunded.");return
+      if s in("completed","partial"):send(r[0],f"🚀 Boost {s}\n{r[1]}");return
+    except Exception as e:print("WEB POLL BOOST",repr(e),flush=True)
+@web.route("/boost")
+def web_boost():
+  uid=web_uid()
+  if not uid:return login_page()
+  h="<h1>Boost Accounts</h1><p class=sub>Choose platform. Real services, live prices.</p><a class=list href='/my-boosts'><b>My Boost Orders</b><div class=muted>Track status</div></a><div class=grid>"
+  for p in PLAT:h+=f"<a class=card href='/boost/{esc(p)}'><span class=tag>Platform</span><h3>{esc(p)}</h3><div class=muted>View services</div></a>"
+  return page(uid,"Boost","boost",h+"</div>")
+@web.route("/boost/<platform>")
+def web_boost_services(platform):
+  uid=web_uid()
+  if not uid:return login_page()
+  s=request.args.get("q","").strip().lower();rows=[x for x in services()if plat_of(x)==platform and(not s or s in x["name"].lower()or s in x["cat"].lower())]
+  h=f"<h1>{esc(platform)} Boost</h1><p class=sub>{len(rows)} services available.</p><form><input name=q value='{esc(s)}' placeholder='Search followers, likes, views...'></form>"
+  if not rows:h+="<div class=card>No service found.</div>"
+  for x in rows[:60]:
+    h+=f"<a class=list href='/boost/service/{esc(x['id'])}'><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} <small class=muted>/ 1,000</small></div><div class=muted>Min {x['min']:,} • Max {x['max']:,}</div></a>"
+  return page(uid,"Boost","boost",h)
+@web.route("/boost/service/<sid>")
+def web_boost_service(sid):
+  uid=web_uid()
+  if not uid:return login_page()
+  x=next((s for s in services()if s["id"]==sid),None)
+  if not x:return page(uid,"Boost","boost","<div class=card>❌ Service not found.<a class=btn href='/boost'>Back</a></div>")
+  coef=x["rate"]/1000*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000
+  h=f"<h1>{esc(plat_of(x))} Boost</h1><div class=card><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} / 1,000</div><p class=muted>Min {x['min']:,} • Max {x['max']:,} • Balance ₦{bal(uid)[0]:,}</p><form method=post action='/boost/buy'><input type=hidden name=sid value='{esc(sid)}'><label>Quantity</label><input id=qty name=qty type=number required min='{x['min']}' max='{x['max']}' value='{x['min']}' oninput=\"document.getElementById('amt').innerText='₦'+Math.max(50,Math.ceil({coef}*this.value)).toLocaleString()\"><label>Link / Username</label><input name=link required placeholder='Paste link or username'><div class=row><span class=muted>Total</span><span class=price id=amt>₦{bprice(x['rate'],x['min']):,}</span></div><button class=btn onclick=\"return confirm('Place this boost order?')\">Place Order</button></form></div>"
+  return page(uid,"Boost","boost",h)
+@web.route("/boost/buy",methods=["POST"])
+def web_boost_buy():
+  uid=web_uid()
+  if not uid:return redirect("/")
+  banned,restricted=flags(uid)
+  if banned or restricted:return page(uid,"Boost","boost","<div class=card>🚫 Account restricted or banned.</div>")
+  sid,link=request.form.get("sid",""),request.form.get("link","").strip();qty=int(re.sub(r"[^0-9]","",request.form.get("qty",""))or 0)
+  x=next((s for s in services()if s["id"]==sid),None)
+  if not x or not link or qty<x["min"]or qty>x["max"]:return page(uid,"Boost","boost","<div class=card>❌ Check quantity and link.<a class=btn href='/boost'>Back</a></div>")
+  price=bprice(x["rate"],qty)
+  if bal(uid)[0]<price:return page(uid,"Boost","boost",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
+  res=globe("add",service=x["id"],link=link,quantity=qty)
+  if not isinstance(res,dict)or"order"not in res:return page(uid,"Boost","boost",f"<div class=card>❌ Boost failed: {esc(str(res)[:180])}<a class=btn href='/boost'>Back</a></div>")
+  oid_ext=str(res["order"])
+  if not debit(uid,price,"Boost "+x["name"]):return page(uid,"Boost","boost","<div class=card>❌ Insufficient balance.</div>")
+  oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at)VALUES(%s,%s,%s,%s,%s,%s,%s)RETURNING id",(uid,x["name"],link,price,qty,oid_ext,now()),1)[0]
+  threading.Thread(target=web_poll_boost,args=(oid,),daemon=True).start()
+  sup=super_id()
+  if sup:send(sup,f"🚀 BOOST SALE\nOrder ID: {oid_ext}\n{x['name']} x{qty} ₦{price:,} Buyer {uid} [Website]")
+  return redirect("/my-boosts")
+@web.route("/my-boosts")
+def web_my_boosts():
+  uid=web_uid()
+  if not uid:return login_page()
+  rows=q("SELECT external_id,title,link,qty,price,status,created_at FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+  h="<h1>My Boost</h1><p class=sub>Order status updates automatically.</p>"
+  if not rows:h+="<div class=card>No boost orders yet.<a class=btn href='/boost'>Boost Account</a></div>"
+  for ext,title,link,qty,price,status,created in rows:
+    h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><p class=muted>{esc(link)}</p><div class=row><span>Qty {qty:,}</span><span class=price>₦{price:,}</span></div><p class=muted>Order {esc(ext)} • {esc(str(created)[:16])}</p></div>"
+  return page(uid,"My Boost","boost",h)
 @web.route("/paystack/callback")
 def pay_cb():
  ref=request.args.get("reference")or request.args.get("trxref")

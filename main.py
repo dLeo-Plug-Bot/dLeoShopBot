@@ -490,7 +490,7 @@ async def cb(up,ctx):
    r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
    if not r or not r[3]or r[4]!="active"or r[5]!="active":await qq.edit_message_text("❌ Log not available.",reply_markup=M(nav("logs:0")));return
    if bal(u.id)[0]<r[2]:await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("logs:0")));return
-   stock=q("UPDATE log_stock SET status='sold',buyer_id=%s WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available'AND details IS NOT NULL AND details<>'' AND details<>'None'ORDER BY id LIMIT 1)RETURNING id,details",(u.id,pid),1)
+stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(u.id,pid,pid),1)
    if not stock:await qq.edit_message_text("❌ Out of stock.",reply_markup=M(nav("logs:0")));return
    if not debit(u.id,r[2],"Log "+str(r[1])):
     q("UPDATE log_stock SET status='available',buyer_id=NULL WHERE id=%s",(stock[0],));await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M(nav("logs:0")));return

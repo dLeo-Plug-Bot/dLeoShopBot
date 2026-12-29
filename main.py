@@ -396,7 +396,7 @@ async def cb(up,ctx):
   q("UPDATE payouts SET status='paid'WHERE id=%s",(pid,));await qq.edit_message_text(f"✅ Payout Paid\nPayout ID: {pid}\nAmount: ₦{r[1]:,}");send(r[0],f"✅ Payment Done\nPayout ID: {pid}\nAmount: ₦{r[1]:,}")
  elif d.startswith("payouts:"):
   if not is_super(u):await qq.message.reply_text("Only super admin");return
-     page=int(d.split(":")[1]);rows=q("SELECT id,owner_id,role,sale_price,percent,amount,status,due_at FROM payouts WHERE status!='paid'ORDER BY id DESC")
+  page=int(d.split(":")[1]);rows=q("SELECT id,owner_id,role,sale_price,percent,amount,status,due_at FROM payouts WHERE status!='paid'ORDER BY id DESC")
   per=8;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
   lines=[f"Payout ID: {a}\nOwner: {o} ({r})\nSale: ₦{s:,} Earning ({p}%): ₦{amt:,}\nStatus: {st}\nDue: {due}"for a,o,r,s,p,amt,st,due in chunk]
   kb=[[B(f"Mark Payout {a} Paid ✅",callback_data=f"paid:{a}")]for a,*_ in chunk if _[-2]=="ready_to_pay"]

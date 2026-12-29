@@ -838,8 +838,27 @@ async def err(up,ctx):
   if up and up.effective_message:await up.effective_message.reply_text("❌ Something went wrong. Press Home 🏠 and try again.")
  except:pass
 web=Flask(__name__)
+def web_sig(uid):return hmac.new(TOKEN.encode(),str(uid).encode(),hashlib.sha256).hexdigest()
+def web_uid():
+ c=request.cookies.get("dleo_uid","")
+ try:
+  uid,sig=c.split(".",1);uid=int(uid)
+  return uid if hmac.compare_digest(sig,web_sig(uid)) else None
+ except:return None
+@web.route("/login")
+def web_login():
+ code=request.args.get("code","")
+ if not code:return redirect("/")
+ h=hashlib.sha256(code.encode()).hexdigest()
+ r=q("SELECT user_id FROM web_login WHERE code=%s AND used=FALSE AND expires_at>%s",(h,datetime.now(timezone.utc).isoformat()),1)
+ if not r:return"Login code don expire. Go bot click Open Website again.",401
+ q("UPDATE web_login SET used=TRUE WHERE code=%s",(h,))
+ resp=make_response(redirect("/"));resp.set_cookie("dleo_uid",f"{r[0]}.{web_sig(r[0])}",max_age=2592000,httponly=True,secure=True,samesite="Lax");return resp
 @web.route("/")
-def home_page():return"DLEO PLUG Bot is running"
+def home_page():
+ uid=web_uid()
+ if not uid:return"<h2>DLEO PLUG</h2><p>Go Telegram bot click 🌐 Open Website to login.</p>"
+ b=bal(uid);return f"<h2>DLEO PLUG</h2><p>Logged in ✅</p><p>Balance: ₦{b[0]:,.0f}</p><p>Spent: ₦{b[1]:,.0f}</p>"
 @web.route("/paystack/callback")
 def pay_cb():
  ref=request.args.get("reference")or request.args.get("trxref")

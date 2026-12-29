@@ -17,7 +17,7 @@
       <small>Premium Store</small>
     </div>
   </div>
-  <button class="balance" onclick="showPage('wallet')">₦0.00 +</button>
+<button class="balance" id="topBalance" onclick="showPage('wallet')">Login</button>
 </header>
 
 <main>
@@ -85,7 +85,7 @@
     <h1>💰 Wallet</h1>
     <div class="wallet-card">
       <small>Available Balance</small>
-      <strong>₦0.00</strong>
+      <strong id="walletBalance">₦0.00</strong>
     </div>
     <label>Amount</label>
     <input type="number" placeholder="Enter amount">
@@ -96,6 +96,9 @@
 
   <section id="page-profile" class="page">
     <h1>👤 Profile</h1>
+        <div id="authBox" class="wallet-card">
+      <p>Loading login...</p>
+    </div>
     <button class="menu-btn gold">🏪 Become a Vendor</button>
     <button class="menu-btn">🛍️ My Purchases</button>
     <button class="menu-btn">🔗 Link Telegram</button>

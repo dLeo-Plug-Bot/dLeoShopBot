@@ -1473,7 +1473,9 @@ def dash_categories():
   return redirect("/dashboard/categories")
  rows=q("SELECT c.id,c.name,COUNT(p.id)FROM log_categories c LEFT JOIN log_products p ON lower(p.category)=lower(c.name)GROUP BY c.id ORDER BY c.name")or[]
  h="<h1>Manage Categories 🗂️</h1><div class=card><form method=post><label>New Category</label><input name=name required><button class=btn>Add Category ➕</button></form></div>"
- for cid,name,n in rows:h+=f"<div class=card style='margin:10px 0'><h3>{esc(name)} ({n})</h3>{'<form method=post action=/dashboard/categories/'+str(cid)+'/delete><button class=\"btn btn2\">Remove Category 🗑️</button></form>'if not n else'<p class=muted>Remove titles first before deleting.</p>'}</div>"
+ for cid,name,n in rows:
+  delete_btn='<form method=post action=/dashboard/categories/'+str(cid)+'/delete><button class="btn btn2">Remove Category 🗑️</button></form>'if not n else'<p class=muted>Remove titles first before deleting.</p>'
+  h+=f"<div class=card style='margin:10px 0'><h3>{esc(name)} ({n})</h3>{delete_btn}</div>"
  return page(uid,"Categories","dashboard",h)
 @web.route("/dashboard/categories/<int:cid>/delete",methods=["POST"])
 def dash_category_delete(cid):

@@ -118,10 +118,10 @@ def send(uid,text,kb=None):
   if kb:d["reply_markup"]=kb
   requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",json=d,timeout=15)
  except:pass
-async def notify(ctx,text):
+async def notify(ctx,text,kb=None):
  sid=super_id()
  if sid:
-  try:await ctx.bot.send_message(sid,text)
+  try:await ctx.bot.send_message(sid,text,reply_markup=kb)
   except:pass
 async def ans(qq,text=None,alert=False):
  try:await qq.answer(text,show_alert=alert)

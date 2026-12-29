@@ -870,7 +870,7 @@ def home_page():
  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>''AND s.details<>'None'WHERE COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
  cats=sorted(set(r[1]for r in rows if r[1]));shown=[r for r in rows if not cat or r[1]==cat]
  h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#171200;color:#ffd54a' href='/wallet'>Add Funds</a></section><h1>Buy Logs</h1><p class=sub>Instant delivery. Real stock, updated live.</p><input id=q placeholder='Search logs...' oninput=\"document.querySelectorAll('.item').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(this.value.toLowerCase())?'':'none')\"><div><a class='chip{' on'if not cat else''}' href='/'>All</a>"
- for c in cats:h+=f"<a class='chip{' on'if cat==c else''}' href='/?cat={esc(c)}'>{esc(c)}</a>"
+ for c in cats:h+=f"<button class=chip onclick=\"filterCat(this,'{esc(c)}')\">{esc(c)}</button>"
  h+="</div><div class=grid>"
  for r in shown:
   btn=f"<form method=post action='/buy/{r[0]}' onsubmit=\"return confirm('Buy for ₦{r[3]:,}?')\"><button class=btn>Buy Now</button></form>"if r[4]else"<button class='btn btn2' disabled>Out of Stock</button>"

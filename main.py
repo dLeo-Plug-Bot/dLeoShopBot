@@ -859,7 +859,43 @@ def web_login():
 def home_page():
  uid=web_uid()
  if not uid:return"<h2>DLEO PLUG</h2><p>Go Telegram bot click 🌐 Open Website to login.</p>"
- b=bal(uid);return f"<h2>DLEO PLUG</h2><p>Logged in ✅</p><p>Balance: ₦{b[0]:,.0f}</p><p>Spent: ₦{b[1]:,.0f}</p>"
+ b=bal(uid);cat=request.args.get("cat","")
+ rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id) FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available' AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' WHERE COALESCE(p.status,'active')='active' AND COALESCE(cs.status,'active')='active' AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
+ cats=sorted(set(r[1]for r in rows if r[1]))
+ h=f"<meta name=viewport content='width=device-width,initial-scale=1'><style>body{{font-family:sans-serif;background:#0f0f12;color:#fff;margin:0;padding:16px}}a{{color:#ffd54a}}.card{{background:#1b1b22;border-radius:14px;padding:14px;margin:10px 0}}button{{background:#ffd54a;border:0;padding:10px 16px;border-radius:10px;font-weight:bold}}.cat{{display:inline-block;margin:4px;padding:7px 11px;background:#26262f;border-radius:20px;text-decoration:none}}</style><h2>🛒 DLEO PLUG</h2><p>Balance: <b>₦{b[0]:,.0f}</b> | Spent: ₦{b[1]:,.0f}</p><a class=cat href='/'>All</a>"
+ for c in cats:h+=f"<a class=cat href='/?cat={html.escape(c)}'>{html.escape(c)}</a>"
+ shown=0
+ for r in rows:
+  if cat and r[1]!=cat:continue
+  shown+=1;btn=f"<form method=post action='/buy/{r[0]}' onsubmit=\"return confirm('Buy for ₦{r[3]:,}?')\"><button>Buy Now</button></form>"if r[4]else"<b>Out of stock</b>"
+  h+=f"<div class=card><small>{html.escape(r[1]or'')}</small><h3>{html.escape(r[2]or'')}</h3><p>₦{r[3]:,} • Stock: {r[4]}</p>{btn}</div>"
+ if not shown:h+="<p>No logs available yet.</p>"
+ return h
+@web.route("/buy/<int:pid>",methods=["POST"])
+def web_buy(pid):
+ uid=web_uid()
+ if not uid:return redirect("/")
+ r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
+ if not r or not r[3]or r[4]!="active"or r[5]!="active":return"❌ Log not available. <a href='/'>Back</a>"
+ if bal(uid)[0]<r[2]:return"❌ Insufficient balance. <a href='/'>Back</a>"
+ stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(uid,pid,pid),1)
+ if not stock:return"❌ Out of stock. <a href='/'>Back</a>"
+ if not debit(uid,r[2],"Log "+str(r[1])):
+  q("UPDATE log_stock SET status='available',buyer_id=NULL WHERE id=%s",(stock[0],));return"❌ Insufficient balance. <a href='/'>Back</a>"
+ me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
+ owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
+ if owner and owner[0]and owner[0].lower()==SUPER:
+  send(r[3],f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{uname} ({uid}) [Website]")
+ else:
+  v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
+  details=f"Log: {r[0]} | {r[1]}\nBuyer: @{uname} ({uid})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
+  pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
+  name="Co-Admin"if rl=="coadmin"else"Vendor";extra=f"\nMaintenance (10%): ₦{r[2]-amt:,}"if rl=="coadmin"else""
+  txt=f"🪵 {name} Log Sale\n\nPayout ID: {pid2}\n{details}\nSale Price: ₦{r[2]:,}\n{name} Earning ({pct}%): ₦{amt:,}{extra}\n⏰ 24hrs countdown started."
+  send(r[3],txt)
+  sup=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1)
+  if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
+ return f"<meta name=viewport content='width=device-width,initial-scale=1'><h2>✅ Log Purchased</h2><p>{html.escape(r[0])} | {html.escape(r[1])}</p><p>Price: ₦{r[2]:,}</p><pre style='white-space:pre-wrap'>{html.escape(stock[1])}</pre><a href='/'>Back to shop</a>"
 @web.route("/paystack/callback")
 def pay_cb():
  ref=request.args.get("reference")or request.args.get("trxref")

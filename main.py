@@ -1061,7 +1061,7 @@ def web_my_boosts():
   for ext,title,link,qty,price,status,created in rows:
     h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>{esc(title)}</h3><p class=muted>{esc(link)}</p><div class=row><span>Qty {qty:,}</span><span class=price>₦{price:,}</span></div><p class=muted>Order {esc(ext)} • {esc(str(created)[:16])}</p></div>"
   return page(uid,"My Boost","boost",h)
- @web.route("/wallet")
+@web.route("/wallet")
 def web_wallet():
   uid=web_uid()
   if not uid:return login_page()

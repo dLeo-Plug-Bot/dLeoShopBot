@@ -1086,7 +1086,7 @@ def web_wallet_fund():
   r=requests.post("https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{uid}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=20);res=r.json();d=res.get("data")or{}
   if not res.get("status")or not d.get("account_number"):return page(uid,"Wallet","wallet",f"<div class=card>❌ {esc(res.get('message')or'Could not generate account')}<a class=btn href='/wallet'>Try Again</a></div>")
   bank=(d.get("bank")or{}).get("name")or d.get("bank_name")or"Paystack"
-   h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])}</div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Please transfer the exact amount only.</p><p class=muted>⏳ This account expires at: <b>{esc(d.get('expires_at') or 'soon')}</b></p><a class=btn href='/wallet/check/{esc(ref)}'>I Have Paid, Verify Payment</a><a class='btn ghost' href='/wallet'>Cancel</a></div>"
+  h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])}</div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Please transfer the exact amount only.</p><p class=muted>⏳ This account expires at: <b>{esc(d.get('expires_at') or 'soon')}</b></p><a class=btn href='/wallet/check/{esc(ref)}'>I Have Paid, Verify Payment</a><a class='btn ghost' href='/wallet'>Cancel</a></div>"
   return page(uid,"Add Funds","wallet",h)
 @web.route("/wallet/check/<ref>")
 def web_wallet_check(ref):

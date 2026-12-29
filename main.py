@@ -257,21 +257,29 @@ async def poll_boost(ctx,oid):
    if s in("completed","partial"):await ctx.bot.send_message(r[0],f"🚀 Boost Update\nOrder ID: {r[3]}\n{r[1]}\nStatus: {s}");return
   except Exception as e:print("POLL BOOST",repr(e),flush=True)
 def verify(ref):
- try:
-  r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
-  if not r or r[2]=="cancelled":return False
-  if r[2]=="success":return True
-  d=requests.get(f"https://api.paystack.co/transaction/verify/{ref}",headers={"Authorization":f"Bearer {PAY}"},timeout=15).json()
-  if d.get("status")and d["data"]["status"]=="success":
-   amt=d["data"]["amount"]//100;first=not q("SELECT 1 FROM payments WHERE user_id=%s AND status='success'",(r[0],),1)
-   q("UPDATE payments SET status='success',amount=%s WHERE ref=%s AND status='pending'",(amt,ref));credit(r[0],amt,"Paystack funding")
-   send(r[0],f"✅ Payment confirmed. ₦{amt:,} added. Balance: ₦{bal(r[0])[0]:,}")
-   if first:
-    u=q("SELECT ref_by,ref_paid FROM users WHERE user_id=%s",(r[0],),1)
-    if u and u[0]and not u[1]:credit(u[0],100,"Referral");q("UPDATE users SET ref_paid=TRUE WHERE user_id=%s",(r[0],));send(u[0],"🎁 ₦100 referral bonus credited.")
-   return True
- except Exception as e:print("PAY",repr(e),flush=True)
- return False
+    try:
+        r = q("SELECT user_id,amount,status FROM payments WHERE ref=%s", (ref,), 1)
+        if not r or r[2] == "cancelled":
+            return False
+        if r[2] == "success":
+            return True
+        d = requests.get(f"https://api.paystack.co/transaction/verify/{ref}", headers={"Authorization": f"Bearer {PAY}"}, timeout=15).json()
+        if d.get("status") and d["data"]["status"] == "success":
+            amt = d["data"]["amount"] // 100
+            first = not q("SELECT 1 FROM payments WHERE user_id=%s AND status='success'", (r[0],), 1)
+            q("UPDATE payments SET status='success',amount=%s WHERE ref=%s AND status='pending'", (amt, ref))
+            credit(r[0], amt, "Paystack funding")
+            send(r[0], f"✅ Payment confirmed. ₦{amt:,} added. Balance: ₦{bal(r[0])[0]:,}")
+            if first:
+                u = q("SELECT ref_by,ref_paid FROM users WHERE user_id=%s", (r[0],), 1)
+                if u and u[0] and not u[1]:
+                    credit(u[0], 100, "Referral")
+                    q("UPDATE users SET ref_paid=TRUE WHERE user_id=%s", (r[0],))
+                    send(u[0], "🎁 ₦100 referral bonus credited.")
+            return True
+    except Exception as e:
+        print("PAY", repr(e), flush=True)
+    return False
 def payout_loop():
  while 1:
   time.sleep(60)

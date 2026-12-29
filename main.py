@@ -532,7 +532,7 @@ async def cb(up,ctx):
    if not debit(u.id,r[2],"Log "+str(r[1])):
     q("UPDATE log_stock SET status='available',buyer_id=NULL WHERE id=%s",(stock[0],));await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M(nav("logs:0")));return
    await qq.edit_message_text(f"✅ Log Purchased\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\n\nDetails:\n{stock[1]}",reply_markup=M(nav("logs:0")))
-      owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
+   owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
    if owner and owner[0]and owner[0].lower()==SUPER:await notify(ctx,f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{u.username} ({u.id})")
    else:
     v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
@@ -662,7 +662,7 @@ async def cb(up,ctx):
    kb=[[B("Add Category ➕",callback_data="a_addcat")],[B("Remove Category 🗑️",callback_data="a_removecats")]];kb+=nav("admin")
    txt="🗂️ Manage Categories\n"+"\n".join(f"• {name} ({n})"for cid,name,n in rows)
    await qq.edit_message_text(txt,reply_markup=M(kb))
-   elif d=="a_addcat":
+ elif d=="a_addcat":
    if not is_super(u):await qq.edit_message_text("❌ Only super admin.",reply_markup=M(nav("admin")));return
    ctx.user_data["await"]="a_addcat_name";await qq.edit_message_text("Send new category name:",reply_markup=M(nav("a_cats")))
  elif d=="a_removecats":
@@ -792,7 +792,7 @@ async def msg(up,ctx):
   if amt<100:await up.message.reply_text("❌ Minimum ₦100.");return
   ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status)VALUES(%s,%s,%s,'pending')",(ref,u.id,amt))
   r=await asyncio.to_thread(requests.post,"https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{u.id}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=20);res=r.json();d=res.get("data") or {}
-    print("PAYSTACK:",res)
+  print("PAYSTACK:",res)
   if res.get("status") and d.get("account_number"):await up.message.reply_text(f"🏦 *Fund ₦{amt:,}*\n\nBank: *{(d.get('bank') or {}).get('name') or d.get('bank_name') or 'Paystack'}*\nAccount Number: `{d['account_number']}`\nAccount Name: *{d.get('account_name','')}*\nAmount: *₦{amt:,}*\n\n⚠️ Transfer exact amount only. This account go expire soon.",parse_mode="Markdown",reply_markup=M([[B("✅ Check Payment",callback_data=f"checkpay:{ref}")]]))
   else:await up.message.reply_text(f"❌ {res.get('message')}")
   return
@@ -1182,7 +1182,7 @@ def web_become_vendor():
  uid=web_uid()
  if not uid:return redirect("/")
  f=request.form;vals=[f.get(k,"").strip()for k in("full_name","whatsapp_number","calling_number","bank_name","account_number","account_name")];me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
-  if not all(vals):return page(uid,"Become a Vendor","profile","<div class=card>❌ Fill all fields.<a class=btn href='/dashboard'>Back</a></div>")
+ if not all(vals):return page(uid,"Become a Vendor","profile","<div class=card>❌ Fill all fields.<a class=btn href='/dashboard'>Back</a></div>")
  q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name)VALUES(%s,%s,'pending','vendor',%s,%s,%s,%s,%s,%s)ON CONFLICT(user_id)DO UPDATE SET username=EXCLUDED.username,status='pending',role='vendor',full_name=EXCLUDED.full_name,whatsapp_number=EXCLUDED.whatsapp_number,calling_number=EXCLUDED.calling_number,bank_name=EXCLUDED.bank_name,account_number=EXCLUDED.account_number,account_name=EXCLUDED.account_name",(uid,uname,*vals));CACHE.pop(f"role:{uid}",None);sup=super_id()
  if sup:send(sup,f"🏪 VENDOR APPLICATION (Website)\n@{uname} ({uid})\nName: {vals[0]}\nWhatsApp: {vals[1]}\nCalling: {vals[2]}\nBank: {vals[3]}\nAccount Number: {vals[4]}\nAccount Name: {vals[5]}")
  return page(uid,"Become a Vendor","profile","<div class=card>✅ Application submitted. Admin go review am.<a class=btn href='/profile'>Back to Profile</a></div>")

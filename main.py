@@ -608,7 +608,13 @@ async def cb(up,ctx):
  elif d.startswith("m_bal"):
   neg=d.startswith("m_balneg");uid=int(d.split(":")[1]);ctx.user_data.update(target=uid);ctx.user_data["await"]="m_balneg"if neg else"m_bal";await qq.edit_message_text("Send amount:",reply_markup=M(nav(f"m_user:{uid}")))
  elif d.startswith("m_ban:"):uid=int(d.split(":")[1]);q("UPDATE users SET banned=NOT COALESCE(banned,FALSE)WHERE user_id=%s",(uid,));CACHE.pop(f"flags:{uid}",None);await qq.edit_message_text("✅ Ban updated.",reply_markup=M(nav("admin")))
- elif d.startswith("m_restrict:"):uid=int(d.split(":")[1]);q("UPDATE users SET restricted=NOT COALESCE(restricted,FALSE)WHERE user_id=%s",(uid,));CACHE.pop(f"flags:{uid}",None);await qq.edit_message_text("✅ Restrict updated.",reply_markup=M(nav("admin")))
+ elif d.startswith("m_rdur:"):
+  p=d.split(":");uid=int(p[1]);hrs=int(p[2]);until=(datetime.now(timezone.utc)+timedelta(hours=hrs)).isoformat();q("UPDATE users SET restricted=TRUE,restrict_until=%s WHERE user_id=%s",(until,uid));CACHE.pop(f"flags:{uid}",None);send(uid,f"🚫 Restricted for {hrs} hour(s).");await qq.edit_message_text(f"✅ Restricted for {hrs} hour(s).",reply_markup=M(nav("admin")))
+ elif d.startswith("m_rcustom:"):uid=int(d.split(":")[1]);ctx.user_data.update(target=uid);ctx.user_data["await"]="m_rcustom";await qq.edit_message_text("Send restrict time, example 12h or 2d:",reply_markup=M(nav("admin")))
+ elif d.startswith("m_restrict:"):
+  uid=int(d.split(":")[1])
+  if flags(uid)[1]:q("UPDATE users SET restricted=FALSE,restrict_until=NULL WHERE user_id=%s",(uid,));CACHE.pop(f"flags:{uid}",None);send(uid,"✅ Restriction removed.");await qq.edit_message_text("✅ Unrestricted.",reply_markup=M(nav("admin")))
+  else:await qq.edit_message_text("🚫 Restrict for how long?",reply_markup=M([[B("1 Hour",callback_data=f"m_rdur:{uid}:1"),B("24 Hours",callback_data=f"m_rdur:{uid}:24")],[B("7 Days",callback_data=f"m_rdur:{uid}:168"),B("30 Days",callback_data=f"m_rdur:{uid}:720")],[B("Custom Time",callback_data=f"m_rcustom:{uid}")]]+nav("admin")))
  elif d=="m_add_admin":ctx.user_data["await"]="m_add_admin";await qq.edit_message_text("🛡️ Send co-admin USER ID:",reply_markup=M(nav("m_admins:0")))
  elif d.startswith("m_admin:"):
   uid=int(d.split(":")[1]);r=q("SELECT username,full_name,whatsapp_number,calling_number FROM vendors WHERE user_id=%s",(uid,),1)

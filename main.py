@@ -157,6 +157,12 @@ def nav(back=None,page=None,total=1,prefix=None):
 def home_kb(u):
  kb=[[B("Buy Logs🪵",callback_data="logs:0")],[B("Buy Numbers 📞",callback_data="numbers:0")],[B("Boost Accounts 🚀",callback_data="boost")],
  [B("Wallet💰",callback_data="wallet"),B("Profile 👤",callback_data="profile")],[B("Refer & Earn 🎁",callback_data="refer"),B("Support 🎧",callback_data="support")]]
+ try:
+  q("CREATE TABLE IF NOT EXISTS web_login(code TEXT PRIMARY KEY,user_id BIGINT,expires_at TEXT,used BOOLEAN DEFAULT FALSE)")
+  code=secrets.token_urlsafe(24)
+  q("INSERT INTO web_login(code,user_id,expires_at)VALUES(%s,%s,%s)",(hashlib.sha256(code.encode()).hexdigest(),u.id,(datetime.now(timezone.utc)+timedelta(minutes=10)).isoformat()))
+  kb.append([B("🌐 Open Website",url=f"https://dleoplug.onrender.com/login?code={code}")])
+ except Exception as e:print("WEB LOGIN BTN",repr(e),flush=True)
  r=role(u);kb.append([B({"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard🛡️","vendor":"Vendor Dashboard 🏪"}.get(r,"Become a vendor 🏪"),callback_data="admin" if r=="super" else"vendor")])
  return M(kb)
 async def show_home(m,u):

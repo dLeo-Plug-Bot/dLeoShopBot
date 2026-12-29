@@ -371,7 +371,7 @@ async def cb(up,ctx):
   kb=[[B(f"Mark Payout {a} Paid ✅",callback_data=f"paid:{a}")]for a,*_ in chunk if _[-2]=="ready_to_pay"]
   kb+=nav("admin",page,total,"payouts")
   await qq.edit_message_text("Pending Payouts 💸\n\n"+"\n\n".join(lines or["No pending payout."]),reply_markup=M(kb))
- elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")],[B("My Logs 🪵",callback_data="my_logs:0"),B("Funding History 💰",callback_data="funding_history:0")]]+nav(None)))
+ elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")],[B("My Logs 🪵",callback_data="my_logs:0"),B("Funding History 💰",callback_data="funding_history:0")]]+nav(None)))
  elif d.startswith("my_logs:"):
   page=int(d.split(":")[1]);rows=q("SELECT s.id,p.category,p.title,COALESCE(s.sold_price,p.price),s.sold_at FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
   per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]

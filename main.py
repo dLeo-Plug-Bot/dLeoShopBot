@@ -1088,6 +1088,12 @@ def web_wallet_fund():
   bank=(d.get("bank")or{}).get("name")or d.get("bank_name")or"Paystack"
   h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])}</div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Please transfer the exact amount only.</p><p class=muted>⏳ This account expires at: <b>{esc(d.get('expires_at') or 'soon')}</b></p><a class=btn href='/wallet/check/{esc(ref)}'>I Have Paid, Verify Payment</a><a class='btn ghost' href='/wallet/cancel/{esc(ref)}'>Cancel</a></div>"
   return page(uid,"Add Funds","wallet",h)
+ @web.route("/wallet/cancel/<ref>")
+def web_wallet_cancel(ref):
+  uid=web_uid()
+  if not uid:return redirect("/")
+  q("UPDATE payments SET status='cancelled' WHERE ref=%s AND user_id=%s AND status='pending'",(ref,uid))
+  return redirect("/wallet")
 @web.route("/wallet/check/<ref>")
 def web_wallet_check(ref):
   uid=web_uid()

@@ -855,22 +855,28 @@ def web_login():
  if not r:return"Login code don expire. Go bot click Open Website again.",401
  q("UPDATE web_login SET used=TRUE WHERE code=%s",(h,))
  resp=make_response(redirect("/"));resp.set_cookie("dleo_uid",f"{r[0]}.{web_sig(r[0])}",max_age=2592000,httponly=True,secure=True,samesite="Lax");return resp
+def esc(x):return html.escape(str(x or ""))
+def page(uid,title,active,body):
+ b,s=bal(uid)
+ nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","⌂","Home"),("numbers","/numbers","▣","Numbers"),("boost","/boost","↗","Boost"),("wallet","/wallet","▤","Wallet"),("profile","/profile","○","Profile")])
+ css="*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;margin:0;padding:18px 16px 96px}a{color:inherit;text-decoration:none}.top{display:flex;justify-content:space-between;align-items:center;max-width:760px;margin:auto}.logo{font-size:21px;font-weight:900;letter-spacing:.5px}.logo b{color:#ffd54a}.bal{background:#17171f;border:1px solid #2a2a35;padding:9px 13px;border-radius:999px;font-weight:800;color:#ffd54a}.wrap{max-width:760px;margin:auto}h1{font-size:28px;margin:22px 0 6px}.sub{color:#a7a7b3;margin:0 0 18px}.hero{background:linear-gradient(135deg,#ffd54a,#ff9f1a);color:#171200;border-radius:22px;padding:20px;margin:16px 0}.hero small{font-weight:700;opacity:.75}.hero strong{display:block;font-size:34px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px}.card h3{margin:8px 0;font-size:16px;line-height:1.35}.muted{color:#a7a7b3;font-size:13px}.price{font-size:19px;font-weight:900;color:#ffd54a}.btn{display:block;width:100%;text-align:center;background:#ffd54a;color:#171200;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px}.btn2{background:#22222c;color:#fff}.chip{display:inline-block;padding:9px 14px;margin:0 6px 8px 0;background:#17171f;border:1px solid #2a2a35;border-radius:999px;font-weight:700}.chip.on{background:#ffd54a;color:#171200;border-color:#ffd54a}input,select,textarea{width:100%;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0}label{font-weight:800;font-size:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.list{display:block;background:#14141b;border:1px solid #24242f;border-radius:16px;padding:15px;margin:10px 0}.tag{font-size:11px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#ffd54a}.ok{color:#4ade80}.bad{color:#fb7185}pre{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:14px;border-radius:14px}.nav{position:fixed;left:12px;right:12px;bottom:12px;max-width:760px;margin:auto;background:rgba(20,20,27,.96);border:1px solid #2a2a35;border-radius:22px;display:flex;padding:8px;z-index:9}.nav a{flex:1;text-align:center;color:#a7a7b3;font-size:11px;font-weight:800;padding:7px 2px;border-radius:15px}.nav span{display:block;font-size:20px;line-height:1.1}.nav a.on{background:#ffd54a;color:#171200}@media(max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:10px}.card{padding:13px}}"
+ return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{title} | DLEO PLUG</title><style>{css}</style></head><body><div class=top><a class=logo href='/'>DLEO <b>PLUG</b></a><a class=bal href='/wallet'>₦{b:,}</a></div><main class=wrap>{body}</main><nav class=nav>{nav}</nav></body></html>"
+def login_page():return "<meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:sans-serif;background:#09090d;color:#fff;padding:24px'><h2>DLEO PLUG</h2><p>Go Telegram bot, click 🌐 Open Website to login.</p></body>"
 @web.route("/")
 def home_page():
  uid=web_uid()
- if not uid:return"<h2>DLEO PLUG</h2><p>Go Telegram bot click 🌐 Open Website to login.</p>"
- b=bal(uid);cat=request.args.get("cat","")
- rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id) FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available' AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' WHERE COALESCE(p.status,'active')='active' AND COALESCE(cs.status,'active')='active' AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
- cats=sorted(set(r[1]for r in rows if r[1]))
- h=f"<meta name=viewport content='width=device-width,initial-scale=1'><style>body{{font-family:sans-serif;background:#0f0f12;color:#fff;margin:0;padding:16px}}a{{color:#ffd54a}}.card{{background:#1b1b22;border-radius:14px;padding:14px;margin:10px 0}}button{{background:#ffd54a;border:0;padding:10px 16px;border-radius:10px;font-weight:bold}}.cat{{display:inline-block;margin:4px;padding:7px 11px;background:#26262f;border-radius:20px;text-decoration:none}}</style><h2>🛒 DLEO PLUG</h2><p>Balance: <b>₦{b[0]:,.0f}</b> | Spent: ₦{b[1]:,.0f}</p><a class=cat href='/'>All</a>"
- for c in cats:h+=f"<a class=cat href='/?cat={html.escape(c)}'>{html.escape(c)}</a>"
- shown=0
- for r in rows:
-  if cat and r[1]!=cat:continue
-  shown+=1;btn=f"<form method=post action='/buy/{r[0]}' onsubmit=\"return confirm('Buy for ₦{r[3]:,}?')\"><button>Buy Now</button></form>"if r[4]else"<b>Out of stock</b>"
-  h+=f"<div class=card><small>{html.escape(r[1]or'')}</small><h3>{html.escape(r[2]or'')}</h3><p>₦{r[3]:,} • Stock: {r[4]}</p>{btn}</div>"
- if not shown:h+="<p>No logs available yet.</p>"
- return h
+ if not uid:return login_page()
+ b,s=bal(uid);cat=request.args.get("cat","")
+ rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>''AND s.details<>'None'WHERE COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
+ cats=sorted(set(r[1]for r in rows if r[1]));shown=[r for r in rows if not cat or r[1]==cat]
+ h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#171200;color:#ffd54a' href='/wallet'>Add Funds</a></section><h1>Buy Logs</h1><p class=sub>Instant delivery. Real stock, updated live.</p><input id=q placeholder='Search logs...' oninput=\"document.querySelectorAll('.item').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(this.value.toLowerCase())?'':'none')\"><div><a class='chip{' on'if not cat else''}' href='/'>All</a>"
+ for c in cats:h+=f"<a class='chip{' on'if cat==c else''}' href='/?cat={esc(c)}'>{esc(c)}</a>"
+ h+="</div><div class=grid>"
+ for r in shown:
+  btn=f"<form method=post action='/buy/{r[0]}' onsubmit=\"return confirm('Buy for ₦{r[3]:,}?')\"><button class=btn>Buy Now</button></form>"if r[4]else"<button class='btn btn2' disabled>Out of Stock</button>"
+  h+=f"<article class='card item'><span class=tag>{esc(r[1])}</span><h3>{esc(r[2])}</h3><div class=price>₦{r[3]:,}</div><div class=muted>Stock: {r[4]}</div>{btn}</article>"
+ h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
+ return page(uid,"Home","home",h)
 @web.route("/buy/<int:pid>",methods=["POST"])
 def web_buy(pid):
  uid=web_uid()

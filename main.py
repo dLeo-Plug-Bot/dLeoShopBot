@@ -922,7 +922,7 @@ def web_buy(pid):
  uid=web_uid()
  if not uid:return redirect("/")
  r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
-  if not r or not r[3]or r[4]!="active"or r[5]!="active":return"❌ Log not available. <a href='/'>Back</a>"
+ if not r or not r[3]or r[4]!="active"or r[5]!="active":return"❌ Log not available. <a href='/'>Back</a>"
  if bal(uid)[0]<r[2]:return"❌ Insufficient balance. <a href='/'>Back</a>"
  stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(uid,pid,pid),1)
  if not stock:return"❌ Out of stock. <a href='/'>Back</a>"

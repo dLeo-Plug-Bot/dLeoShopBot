@@ -369,7 +369,7 @@ async def cb(up,ctx):
  qq=up.callback_query;u=qq.from_user;d=qq.data
  banned,restricted=flags(u.id)if u.id in UCACHE else(False,False)
  if banned and not is_super(u):await ans(qq,"🚫 Banned",True);return
- if restricted and d.startswith(("buynum:","confirmbuy:","bconfirm")):await ans(qq,"🚫 Restricted from buying",True);return
+ if restricted and d.startswith(("buynum:","confirmbuy:","bconfirm","v_apply")):await ans(qq,f"🚫 Restricted. Time left: {restrict_left(u.id)}",True);return
  await ans(qq);ensure(u)
  if d in("home","admin","vendor","wallet","boost")or d.startswith(("logs:","numbers:","m_users:","m_admins:","m_vendors:")):ctx.user_data.pop("await",None)
  if d=="home":await show_home(qq,u)

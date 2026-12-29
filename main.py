@@ -93,8 +93,25 @@ def bal(uid):
 def flags(uid):
  k=f"flags:{uid}"
  if k in CACHE and time.time()-CACHE[k][0]<15:return CACHE[k][1]
- r=q("SELECT COALESCE(banned,FALSE),COALESCE(restricted,FALSE)FROM users WHERE user_id=%s",(uid,),1)or(False,False);CACHE[k]=(time.time(),r);return r
-def tx(uid,a,t,n):q("INSERT INTO transactions(user_id,amount,type,note,created_at)VALUES(%s,%s,%s,%s,%s)",(uid,a,t,n,now()))
+ r=q("SELECT COALESCE(banned,FALSE),COALESCE(restricted,FALSE),restrict_until FROM users WHERE user_id=%s",(uid,),1)
+ if not r:r=(False,False)
+ else:
+  banned,restricted,until=r
+  if restricted and until:
+   try:
+    exp=datetime.fromisoformat(until);exp=exp.replace(tzinfo=timezone.utc)if exp.tzinfo is None else exp
+    if exp<=datetime.now(timezone.utc):q("UPDATE users SET restricted=FALSE,restrict_until=NULL WHERE user_id=%s",(uid,));restricted=False
+   except:pass
+  r=(banned,restricted)
+ CACHE[k]=(time.time(),r);return r
+def restrict_left(uid):
+ r=q("SELECT restrict_until FROM users WHERE user_id=%s AND COALESCE(restricted,FALSE)",(uid,),1)
+ if not r or not r[0]:return "until admin unrestrict you"
+ try:
+  exp=datetime.fromisoformat(r[0]);exp=exp.replace(tzinfo=timezone.utc)if exp.tzinfo is None else exp
+  s=max(0,int((exp-datetime.now(timezone.utc)).total_seconds()));d,h,m=s//86400,s%86400//3600,s%3600//60
+  return f"{d}d {h}h {m}m"if d else f"{h}h {m}m"if h else f"{m}m"
+ except:return "until admin unrestrict you"
 def debit(uid,a,n):
  if bal(uid)[0]<a:return False
  q("UPDATE users SET balance=balance-%s,spent=spent+%s WHERE user_id=%s",(a,a,uid));tx(uid,-a,"purchase",n);return True

@@ -258,7 +258,7 @@ async def poll_boost(ctx,oid):
   except Exception as e:print("POLL BOOST",repr(e),flush=True)
 def verify(ref):
  try:
-    r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
+  r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
   if not r or r[2]=="cancelled":return False
   if r[2]=="success":return True
   d=requests.get(f"https://api.paystack.co/transaction/verify/{ref}",headers={"Authorization":f"Bearer {PAY}"},timeout=15).json()

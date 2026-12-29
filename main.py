@@ -467,7 +467,7 @@ async def cb(up,ctx):
    cats={}
    for pid,c,t,p,n in rows:cats[c]=cats.get(c,0)+n
    kb=[[B(f"{c} ({n})",callback_data=f"logcat:{c}")]for c,n in cats.items()]
-   kb.append([B("Search 🔍",callback_data="search_log")])
+   kb.append([B("Search 🔍",callback_data="search_log")]);kb+=nav(None)
    await qq.edit_message_text("Buy Logs🪵\nSelect category:",reply_markup=M(kb))
  elif d=="clear_log_search":ctx.user_data["log_search"]="";await qq.edit_message_text("Search cleared ✅",reply_markup=M([[B("Buy Logs 🪵",callback_data="logs:0")]]))
  elif d.startswith("logcat:"):

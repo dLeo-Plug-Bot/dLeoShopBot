@@ -1151,9 +1151,7 @@ def web_my_logs():
  for sid,cat,title,price,created,details in rows:
   h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(cat)}</span><h3>{esc(title)}</h3><p class=muted>Order {sid} • ₦{(price or 0):,} • {esc(str(created or'')[:16])}</p><pre>{esc(details)}</pre></div>"
  return page(uid,"My Logs","profile",h)
- @web.route("/manifest.json")
-def web_manifest():
- r=make_response('{"name":"dLeo Plug","short_name":"dLeo Plug","start_url":"/","display":"standalone","background_color":"#0b0b0f","theme_color":"#0b0b0f","icons":[{"src":"/static/icon.png.PNG","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}');r.headers["Content-Type"]="application/manifest+json";return r
+web.add_url_rule("/manifest.json",endpoint="web_manifest",view_func=lambda:('{"name":"dLeo Plug","short_name":"dLeo Plug","start_url":"/","display":"standalone","background_color":"#0b0b0f","theme_color":"#0b0b0f","icons":[{"src":"/static/icon.png.PNG","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}',200,{"Content-Type":"application/manifest+json"}))
 @web.route("/profile")
 def web_profile():
  uid=web_uid()

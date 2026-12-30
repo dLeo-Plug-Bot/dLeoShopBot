@@ -1243,7 +1243,7 @@ def web_support_ticket(tid):
  if request.method=="POST":
   msg=request.form.get("message","").strip()
   if msg:
-   q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at)VALUES(%s,%s,%s,%s,%s)",(tid,uid,rl=="super",msg,now()))
+   q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at)VALUES(%s,%s,%s,%s,%s)",(tid,uid,rl=="admin",msg,now()))
    if rl=="admin":send(t[0],f"🎧 Support Reply\nTicket #{tid}: {t[1]}\n\n{msg}\n\nOpen website Support to reply.")
    else:
     sup=super_id()

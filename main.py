@@ -1239,12 +1239,12 @@ def web_support_ticket(tid):
  uid=web_uid()
  if not uid:return login_page()
  support_init();rl,uname=web_role(uid);t=q("SELECT user_id,subject,status,created_at FROM support_tickets WHERE id=%s",(tid,),1)
- if not t or(t[0]!=uid and rl!="super"):return page(uid,"Support","support","<div class=card>❌ Ticket not found.<a class=btn href='/support'>Back</a></div>")
+ if not t or(t[0]!=uid and rl!="admin"):return page(uid,"Support","support","<div class=card>❌ Ticket not found.<a class=btn href='/support'>Back</a></div>")
  if request.method=="POST":
   msg=request.form.get("message","").strip()
   if msg:
    q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at)VALUES(%s,%s,%s,%s,%s)",(tid,uid,rl=="super",msg,now()))
-   if rl=="super":send(t[0],f"🎧 Support Reply\nTicket #{tid}: {t[1]}\n\n{msg}\n\nOpen website Support to reply.")
+   if rl=="admin":send(t[0],f"🎧 Support Reply\nTicket #{tid}: {t[1]}\n\n{msg}\n\nOpen website Support to reply.")
    else:
     sup=super_id()
     if sup:send(sup,f"🎧 Support Ticket #{tid} Reply\n@{uname} ({uid})\n\n{msg}")
@@ -1256,8 +1256,8 @@ def web_support_ticket(tid):
  return page(uid,"Support","support",h)
 def dash_guard(uid,admin=False):
  rl,uname=web_role(uid)
- if admin and rl!="super":return None
- if rl not in("super","coadmin","vendor"):return None
+ if admin and rl!="admin":return None
+ if rl not in("admin","coadmin","vendor"):return None
  return rl,uname
 @web.route("/dashboard/add-log",methods=["GET","POST"])
 def dash_add_log():

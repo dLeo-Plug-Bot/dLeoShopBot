@@ -1256,14 +1256,14 @@ def dash_add_log():
  if not uid:return login_page()
  if not dash_guard(uid):return redirect("/dashboard")
  if request.method=="POST":
-  cat=request.form.get("category","").strip();title=request.form.get("title","").strip();price=int(re.sub(r"[^0-9]","",request.form.get("price",""))or 0);backs=[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()]
+  cat=request.form.get("category","").strip();title=request.form.get("title","").strip();price=int(re.sub(r"[^0-9]","",request.form.get("price",""))or 0);desc=request.form.get("description","").strip();backs=[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()]
   if not cat or not title or price<=0 or not backs:return page(uid,"Add Log","dashboard","<div class=card>❌ Fill category, title, price and backend.<a class=btn href='/dashboard/add-log'>Back</a></div>")
-  pid=q("INSERT INTO log_products(category,title,price,vendor_id,status)VALUES(%s,%s,%s,%s,'active')RETURNING id",(cat,title,price,uid),1)[0]
+  pid=q("INSERT INTO log_products(category,title,price,vendor_id,status,description)VALUES(%s,%s,%s,%s,'active',%s)RETURNING id",(cat,title,price,uid,desc),1)[0]
   for line in backs:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
   return page(uid,"Add Log","dashboard",f"<div class=card>✅ Log added.<br>{esc(cat)} | {esc(title)} | ₦{price:,}<br>Backend: {len(backs)}<a class=btn href='/dashboard/my-logs'>My Logs</a></div>")
  cats=q("SELECT name FROM log_categories ORDER BY name")or[]
  opts="".join(f"<option>{esc(c[0])}</option>"for c in cats)
- h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Price Per Log</label><input name=price type=number required min=1><label>Backend Logs, one per line</label><textarea name=backends required rows=8></textarea><button class=btn>Add Log</button></form></div>"
+ h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Description</label><textarea name=description rows=4 placeholder='Write product details...'></textarea><label>Price Per Log</label>/label><input name=price type=number required min=1><label>Backend Logs, one per line</label><textarea name=backends required rows=8></textarea><button class=btn>Add Log</button></form></div>"
  return page(uid,"Add Log","dashboard",h)
 @web.route("/dashboard/my-logs")
 def dash_my_logs():

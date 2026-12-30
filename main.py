@@ -288,7 +288,7 @@ def payout_loop():
    sid=super_id()
    if not sid:continue
    for pid,owner,role,details,sale,pct,amt in q("SELECT id,owner_id,role,order_details,sale_price,percent,amount FROM payouts WHERE status='countdown'AND due_at<=%s",(now(),)):
-   if q("SELECT 1 FROM admins WHERE user_id=%s",(owner,),1):
+    if q("SELECT 1 FROM admins WHERE user_id=%s",(owner,),1):
      q("UPDATE payouts SET status='awaiting_bank'WHERE id=%s",(pid,));send(owner,f"⏰ 24hrs Finished\nPayout ID: {pid}\n{details}\nSale: ₦{sale:,}\nYour earning ({pct}%): ₦{amt:,}\nMaintenance: ₦{sale-amt:,}\nSend bank details:\nBank Name | Account Number | Account Name")
     else:
      v=q("SELECT full_name,whatsapp_number,calling_number,bank_name,account_number,account_name,username FROM vendors WHERE user_id=%s",(owner,),1)

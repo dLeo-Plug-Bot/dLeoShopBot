@@ -924,8 +924,8 @@ def product(pid):
   if not r:return "❌ Product not found. <a href='/'>Back</a>"
   s=q("SELECT COUNT(*)FROM log_stock WHERE product_id=%s AND status='available'",(pid,),1)[0]
   d=esc(r[3]or"No description yet.").replace(chr(10),"<br>")
-  b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button>Buy Now</button></form>"if s else"<button disabled>Out of Stock</button>"
-  return f"<meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:sans-serif;background:#0f172a;color:white;padding:20px'><a href='/' style='color:#38bdf8'>← Back</a><p>{esc(r[0])}</p><h1>{esc(r[1])}</h1><h2>₦{r[2]:,}</h2><p>Stock: {s}</p><div style='background:#1e293b;padding:15px;border-radius:10px;line-height:1.6'>{d}</div><br>{b}</body>"
+  b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button style='width:100%;padding:16px;border:0;border-radius:12px;background:#2563eb;color:white;font-size:18px;font-weight:bold'>Buy Now</button></form>"if s else"<button disabled>Out of Stock</button>"
+   return f"<meta name=viewport content='width=device-width,initial-scale=1'><body style='margin:0;font-family:sans-serif;background:#020617;color:white;padding:20px'><div style='max-width:600px;margin:auto'><a href='/' style='color:#38bdf8;text-decoration:none'>← Back to Shop</a><div style='background:#0f172a;border:1px solid #1e293b;border-radius:20px;padding:24px;margin-top:20px'><span style='background:#1e293b;color:#38bdf8;padding:6px 12px;border-radius:20px;font-size:13px'>{esc(r[0])}</span><h1 style='margin:18px 0 8px'>{esc(r[1])}</h1><div style='font-size:32px;font-weight:bold;color:#22c55e'>₦{r[2]:,}</div><p style='color:#94a3b8'>Stock available: {s}</p><h3>Description</h3><div style='background:#020617;border:1px solid #1e293b;padding:16px;border-radius:14px;line-height:1.7;color:#e2e8f0'>{d}</div><br>{b}</div></div></body>"
 @web.route("/buy/<int:pid>",methods=["POST"])
 def web_buy(pid):
  uid=web_uid()

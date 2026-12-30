@@ -546,7 +546,7 @@ async def cb(up,ctx):
  elif d=="vendor":
   v=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1)
   if can(u):
-   rl=role(u);title={"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"super":100,"coadmin":90,"vendor":80}[rl]
+    rl=role(u);title={"admin":"Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"admin":100,"vendor":80}[rl]
    await qq.edit_message_text(f"{title}\nYou earn {pct}% after 24hrs countdown.\nOnly your own logs.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add"),B("My Logs 📋",callback_data="v_my_logs:0")],[B("My Categories 🗂️",callback_data="v_categories:0"),B("My Stats 📊",callback_data="v_stats")],[B("Sales History 🧾",callback_data="v_earnings"),B("Edit Details 🏦",callback_data="v_edit")]]+nav(None)))
   elif v and v[0]=="pending":await qq.edit_message_text("⏳ Vendor application pending.",reply_markup=M(nav(None)))
   else:await qq.edit_message_text("Become a vendor 🏪\nSell logs and earn 80% after 24hrs.",reply_markup=M([[B("Apply ✅",callback_data="v_apply")]]+nav(None)))
@@ -557,7 +557,7 @@ async def cb(up,ctx):
   cur=f"Current:\nName: {r[0]}\nWhatsApp: {r[1]}\nCalling: {r[2]}\nBank: {r[3]}\nAccount Number: {r[4]}\nAccount Name: {r[5]}\n\n"if r else""
   await qq.edit_message_text(f"🏦 Edit Details\n\n{cur}Send your name:",reply_markup=M(nav("vendor")))
  elif d=="v_add":
-   if role(u) not in ("super","coadmin","vendor"):await qq.edit_message_text("❌ Only vendors and admins can add logs.",reply_markup=M(nav(None)));return
+   if role(u) not in ("admin","vendor"):await qq.edit_message_text("❌ Only vendors and admins can add logs.",reply_markup=M(nav(None)));return
    rows=q("SELECT id,name FROM log_categories ORDER BY name")
    if not rows:await qq.edit_message_text("❌ No categories available yet.",reply_markup=M(nav("vendor")));return
    kb=[[B(name,callback_data=f"v_addcat:{cid}")]for cid,name in rows];kb+=nav("vendor")
@@ -565,7 +565,7 @@ async def cb(up,ctx):
    await qq.edit_message_text("🪵 Add Log Stock\n\nChoose category:",reply_markup=M(kb))
  elif d.startswith("v_addcat:"):
   r=q("SELECT name FROM log_categories WHERE id=%s",(d.split(":",1)[1],),1)
-  if role(u) not in ("super","coadmin","vendor") or not r:await qq.edit_message_text("❌ Category not available.",reply_markup=M(nav("vendor")));return
+  if role(u) not in ("admin","vendor") or not r:await qq.edit_message_text("❌ Category not available.",reply_markup=M(nav("vendor")));return
   ctx.user_data["addlog"]={"category":r[0]};ctx.user_data["await"]="v_add_title";await qq.edit_message_text(f"🪵 Category: {r[0]}\n\nSend log title:",reply_markup=M(nav("vendor")))
  elif d.startswith("v_my_logs"):
   page=int(d.split(":")[1])if":"in d else 0;rows=q("SELECT p.id,p.category,p.title,p.price,COALESCE(p.status,'active'),COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'WHERE p.vendor_id=%s GROUP BY p.id ORDER BY p.id DESC",(u.id,))

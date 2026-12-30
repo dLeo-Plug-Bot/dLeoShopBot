@@ -60,7 +60,7 @@ def init():
  "CREATE TABLE IF NOT EXISTS support_map(admin_msg_id BIGINT PRIMARY KEY,user_id BIGINT)",
  "CREATE TABLE IF NOT EXISTS payouts(id SERIAL PRIMARY KEY,owner_id BIGINT,role TEXT,order_details TEXT,sale_price BIGINT,percent INT,amount BIGINT,status TEXT,due_at TEXT,bank_details TEXT,created_at TEXT)",
  "CREATE TABLE IF NOT EXISTS category_status(owner_id BIGINT,category TEXT,status TEXT,PRIMARY KEY(owner_id,category))",
- "CREATE TABLE IF NOT EXISTS log_categories(id SERIAL PRIMARY KEY,name TEXT UNIQUE)"]
+ "CREATE TABLE IF NOT EXISTS log_categories(id SERIAL PRIMARY KEY,name TEXT UNIQUE)","CREATE TABLE IF NOT EXISTS admins(user_id BIGINT PRIMARY KEY,username TEXT,added_by TEXT,created_at TIMESTAMP DEFAULT NOW())"]
  cols={"users":"username TEXT,balance BIGINT DEFAULT 0,spent BIGINT DEFAULT 0,ref_by BIGINT,ref_paid BOOLEAN DEFAULT FALSE,banned BOOLEAN DEFAULT FALSE,restricted BOOLEAN DEFAULT FALSE,restrict_until TEXT,email TEXT,password_hash TEXT",
  "settings":"value TEXT","number_prices":"country TEXT,platform TEXT,server TEXT,price BIGINT","payments":"user_id BIGINT,amount BIGINT,status TEXT,created_at TEXT",
  "transactions":"user_id BIGINT,amount BIGINT,type TEXT,note TEXT,created_at TEXT",
@@ -121,12 +121,13 @@ def setting(k):
  try:return float(r[0]) if r else float(env(k))
  except:return {"FIVESIM_RATE":1600,"FIVESIM_PROFIT":1000,"GLOBERBOOST_RATE":1500,"GLOBERBOOST_PROFIT":1000}.get(k,0)
 def is_super(u):return bool(u and u.username and u.username.lower()==SUPER)
+is_admin=lambda uid,uname="":bool((uname and uname.lower()==SUPER)or q("SELECT user_id FROM admins WHERE user_id=%s",(uid,),1))
 def role(u):
- if is_super(u):return "super"
+ if is_admin(u.id,u.username or ""):return "admin"
  k=f"role:{u.id}"
  if k in CACHE and time.time()-CACHE[k][0]<15:return CACHE[k][1]
- r=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1);v=(r[1] or "vendor")if r and r[0]=="approved"else"user";CACHE[k]=(time.time(),v);return v
-def can(u):return role(u) in("super","coadmin","vendor")
+ r=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1);v="vendor"if r and r[0]=="approved"else"user";CACHE[k]=(time.time(),v);return v
+def can(u):return role(u) in("admin","vendor")
 def super_id():
   r=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1);return r[0] if r else None
 def send(uid,text,kb=None):

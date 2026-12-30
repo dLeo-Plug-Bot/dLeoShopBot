@@ -640,7 +640,13 @@ async def cb(up,ctx):
  elif d.startswith("m_admin:"):
   uid=int(d.split(":")[1]);r=q("SELECT username,full_name,whatsapp_number,calling_number FROM vendors WHERE user_id=%s",(uid,),1)
   await qq.edit_message_text(f"🛡️ Co-Admin\nUSER ID: {uid}\nUsername: @{r[0]}\nName: {r[1]}\nWhatsApp: {r[2]}\nCalling: {r[3]}",reply_markup=M([[B("Remove Co-Admin 🗑️",callback_data=f"m_admin_rm:{uid}")],[B("Ban/Unban 🚫",callback_data=f"m_ban:{uid}"),B("Restrict/Unrestrict 🚫",callback_data=f"m_restrict:{uid}")]]+nav("m_admins:0")))
-  elif d.startswith("m_admin_rm:"):uid=int(d.split(":")[1]);q("DELETE FROM admins WHERE user_id=%s",(uid,));q("UPDATE vendors SET role='vendor',status='approved'WHERE user_id=%s",(uid,));CACHE.pop(f"role:{uid}",None);send(uid,"🛡️ Removed as co-admin.");await qq.edit_message_text("✅ Co-admin removed.",reply_markup=M(nav("m_admins:0")))
+ elif d.startswith("m_admin_rm:"):
+  uid=int(d.split(":")[1])
+  q("DELETE FROM admins WHERE user_id=%s",(uid,))
+  q("UPDATE vendors SET role='vendor',status='approved'WHERE user_id=%s",(uid,))
+  CACHE.pop(f"role:{uid}",None)
+  send(uid,"🛡️ Removed as co-admin.")
+  await qq.edit_message_text("✅ Co-admin removed.",reply_markup=M(nav("m_admins:0")))
  elif d.startswith("m_vendor:"):
   uid=int(d.split(":")[1]);r=q("SELECT username,status,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name FROM vendors WHERE user_id=%s",(uid,),1);s=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s",(uid,),1)
   await qq.edit_message_text(f"🏪 Vendor\nUSER ID: {uid}\nUsername: @{r[0]}\nStatus: {r[1]}\nName: {r[2]}\nWhatsApp: {r[3]}\nCalling: {r[4]}\nBank: {r[5]}\nAccount Number: {r[6]}\nAccount Name: {r[7]}\nSales: {s[0]} Earnings: ₦{s[1]:,}",reply_markup=M([[B("Approve ✅",callback_data=f"m_vapp:{uid}"),B("Reject ❌",callback_data=f"m_vrej:{uid}")],[B("Remove Vendor 🗑️",callback_data=f"m_vrm:{uid}")],[B("Ban/Unban 🚫",callback_data=f"m_ban:{uid}"),B("Restrict/Unrestrict 🚫",callback_data=f"m_restrict:{uid}")]]+nav("m_vendors:0")))

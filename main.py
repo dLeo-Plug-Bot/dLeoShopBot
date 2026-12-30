@@ -296,13 +296,16 @@ def suj_balance():
  def f():
   if not SUJK:return None
   c,d=suj_raw("/balance")
-  for o in(d,d.get("data")if isinstance(d,dict)else None):
+  dd=d.get("data")if isinstance(d,dict)else None
+  for o in(d,dd,dd.get("wallet")if isinstance(dd,dict)else None,d.get("wallet")if isinstance(d,dict)else None):
    if isinstance(o,dict):
+    v=_num(_pick(o,"balance_minor","available_balance_minor","wallet_balance_minor","amount_minor"))
+    if v is not None:return v/100  # Sujan sends kobo in *_minor fields
     v=_num(_pick(o,"balance","wallet_balance","available_balance","availableBalance","amount"))
    else:v=_num(o)
    if v is not None:return v
   print("SUJAN BAL unreadable",c,str(d)[:300],flush=True);return None
- return cached("suj_bal",f,60)
+ return cached("suj_bal",f,60,stale=True)
 def suj_products():
  def f():
   if not SUJK:return[]
@@ -314,14 +317,34 @@ def suj_products():
     if sid:send(sid,f"⚠️ Sujan rejected SUJAN_API_KEY (HTTP {c}).\nCheck the key in Render → Environment. API logs are hidden from the shop until it works.")
    return CACHE.get("suj_last",(0,[]))[1]
   LOW.discard("sujan_key")
+  items=list(_list(d))
+  try:  # follow extra pages when Sujan paginates /products
+   meta=d.get("meta")if isinstance(d,dict)and isinstance(d.get("meta"),dict)else(d if isinstance(d,dict)else{})
+   last=int(_num(_pick(meta,"last_page","total_pages","pages","lastPage","totalPages"))or 1)
+   pg=2
+   while pg<=min(last,30):
+    c2,d2=suj_raw(f"/products?page={pg}")
+    if c2!=200:break
+    more=_list(d2)
+    if not more:break
+    items+=more;pg+=1
+  except Exception as e:print("SUJAN PAGES",repr(e),flush=True)
   out=[]
-  for p in _list(d):
+  for p in items:
    if not isinstance(p,dict):continue
-   pid=_pick(p,"id","product_id","productId");cost=_num(_pick(p,"price","reseller_price","selling_price","unit_price","amount","cost"))
-   if pid is None or cost is None:continue
-   cat=_pick(p,"category_name","category","platform","parent_category","type")
+   pid=_pick(p,"id","product_id","productId")
+   pr=p.get("pricing")if isinstance(p.get("pricing"),dict)else{}
+   cost=_num(_pick(p,"price_minor","reseller_price_minor","selling_price_minor","unit_price_minor","amount_minor"))
+   if cost is None:cost=_num(_pick(pr,"price_minor","unit_price_minor","amount_minor"))
+   if cost is not None:cost=cost/100  # Sujan *_minor = kobo -> Naira
+   else:
+    cost=_num(_pick(p,"price","reseller_price","selling_price","unit_price","amount","cost"))
+    if cost is None:cost=_num(_pick(pr,"price","unit_price","amount"))
+   if pid is None or cost is None:
+    print("SUJAN PRODUCT SKIPPED (no id/price) keys:",list(p.keys())[:25],flush=True);continue
+   cat=_pick(p,"category_name","category","subcategory_name","subcategory","platform","parent_category","type")
    if isinstance(cat,dict):cat=_pick(cat,"name","title")
-   st=_pick(p,"stock","stock_count","available_stock","available","quantity","qty","in_stock","count")
+   st=_pick(p,"available_stock","stock_count","stock","available_count","in_stock_count","available","quantity","qty","in_stock","count")
    if isinstance(st,bool):st=1 if st else 0
    elif isinstance(st,(list,dict)):st=len(st)
    else:
@@ -329,8 +352,10 @@ def suj_products():
    if str(_pick(p,"status")or"").lower()in("inactive","disabled","out_of_stock","unavailable"):st=0
    title=_pick(p,"name","title","product_name")or f"Product {pid}";desc=_pick(p,"description","details","info")or""
    out.append({"id":str(pid),"cat":str(cat or"Other").strip()or"Other","title":str(title),"cost":cost,"stock":st,"desc":str(desc)})
-  CACHE["suj_last"]=(time.time(),out);return out
- return cached("suj_products",f,120)
+  if out:CACHE["suj_last"]=(time.time(),out)
+  elif items:print("SUJAN PRODUCTS: got",len(items),"items but none parsed. First keys:",list(items[0].keys())[:25]if isinstance(items[0],dict)else type(items[0]).__name__,flush=True)
+  return out or CACHE.get("suj_last",(0,[]))[1]
+ return cached("suj_products",f,120,stale=True)
 def suj_pcts():
  def f():
   o={}
@@ -342,7 +367,7 @@ def suj_pcts():
 def suj_low(b):
  if"sujan"in LOW:return
  LOW.add("sujan");sid=super_id()
- if sid:send(sid,f"⚠️ Low Sujan Logs balance: ₦{b:,.2f}\nSome API logs now show Out of stock. Fund your Sujan wallet.")
+ if sid:send(sid,f"⚠️ Low Sujan Logs balance: ₦{b:,.2f}\nCustomers still see real stock, but orders your balance cannot cover are blocked (buyer is not charged). Fund your Sujan wallet.")
 def suj_list():
  ps=suj_products()
  if not ps:return[]
@@ -350,7 +375,7 @@ def suj_list():
  for p in ps:
   x=dict(p);pct=pc.get(p["cat"].lower(),dp);x["pct"]=pct
   x["price"]=int(math.ceil(p["cost"]*rate*(1+pct/100)/10)*10)
-  if b is not None and b<p["cost"]and x["stock"]!=0:x["stock"]=0;suj_low(b)
+  if b is not None and b<p["cost"]*rate:suj_low(b)  # admin alert only; real stock always shown
   out.append(x)
  return out
 def suj_get(pid):return next((p for p in suj_list()if p["id"]==str(pid)),None)
@@ -386,7 +411,11 @@ def suj_buy(uid,pid,uname=""):
   CACHE.pop("suj_bal",None);p=suj_get(pid)
   if not p:return False,"❌ Log not available.",None,None,None
   if p["stock"]==0:return False,"❌ Out of stock.",None,p,None
-  price=p["price"]
+  price=p["price"];rate=setting("SUJAN_RATE")or 1;sb=suj_balance()
+  if sb is not None and sb<p["cost"]*rate:
+   sid=super_id()
+   if sid:send(sid,f"⚠️ SUJAN BALANCE TOO LOW FOR AN ORDER (buyer not charged)\n{p['cat']} | {p['title']}\nCost: ₦{p['cost']*rate:,.2f} • Your Sujan balance: ₦{sb:,.2f}\nBuyer: @{uname} ({uid})")
+   return False,"Not available now, try again later",None,p,None
   if not debit(uid,price,"Log "+p["title"]):return False,"❌ Insufficient balance.",None,p,None
   oid=q("INSERT INTO log_stock(product_id,details,status,buyer_id,sold_price,sold_at,source,api_product_id,api_title,api_category,api_cost)VALUES(NULL,'','processing',%s,%s,to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),'sujan',%s,%s,%s,%s)RETURNING id",(uid,price,p["id"],p["title"],p["cat"],p["cost"]),1)[0]
   sid=super_id()
@@ -396,24 +425,33 @@ def suj_buy(uid,pid,uname=""):
    except:d={"raw":r.text[:3000]}
   except Exception as e:
    q("UPDATE log_stock SET status='api_check',api_response=%s WHERE id=%s",(repr(e),oid))
-   if sid:send(sid,f"⚠️ SUJAN ORDER NOT CONFIRMED\nOrder ID: {oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid}) paid ₦{price:,}\nThe API did not answer. Check your Sujan order history, then deliver the log or refund the buyer.")
-   return False,f"⏳ Your order is being confirmed. If it fails, admin will refund you. Order ID: {oid}",None,p,oid
+   if sid:send(sid,f"⚠️ SUJAN ORDER NOT CONFIRMED\nOrder ID: Pending (internal {oid})\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid}) paid ₦{price:,}\nThe API did not answer. Check your Sujan order history, then deliver the log or refund the buyer.")
+   return False,f"⏳ Your order is being confirmed. If it fails, admin will refund you. Order ID: Pending",None,p,None
   raw=json.dumps(d,ensure_ascii=False)[:20000];CACHE.pop("suj_products",None);CACHE.pop("suj_bal",None)
   m=str(_pick(d,"message","error","error_code")or"")if isinstance(d,dict)else""
   bad=r.status_code>=400 or(isinstance(d,dict)and(d.get("success")is False or d.get("status")is False or str(d.get("status","")).lower()in("error","failed","fail")))
   det=""if bad else suj_extract(d)
+  dd=d.get("data")if isinstance(d,dict)and isinstance(d.get("data"),dict)else{}
+  ext=_pick(dd,"id","order_id","reference")or _pick(d,"order_id","id","reference")
+  if not bad and not det and ext:  # credentials not in POST answer -> GET /orders/{id}
+   for _ in range(3):
+    try:
+     c3,d3=suj_raw(f"/orders/{ext}")
+     if c3==200:
+      det=suj_extract(d3)
+      if det:raw=json.dumps(d3,ensure_ascii=False)[:20000];break
+    except Exception as e:print("SUJAN ORDER FETCH",repr(e),flush=True)
+    time.sleep(2)
   if bad:
    q("UPDATE log_stock SET status='api_failed',api_response=%s WHERE id=%s",(raw,oid));refund(uid,price,"Refund: log order failed")
    low=any(w in m.lower()for w in("balance","insufficient","fund"))
-   if sid:send(sid,f"❌ SUJAN ORDER FAILED (buyer refunded)\nOrder ID: {oid}\n{p['cat']} | {p['title']}\nHTTP {r.status_code}: {m[:300]}")
+   if sid:send(sid,f"❌ SUJAN ORDER FAILED (buyer refunded)\nOrder ID: {ext or 'none (internal '+str(oid)+')'}\n{p['cat']} | {p['title']}\nHTTP {r.status_code}: {m[:300]}")
    if low:LOW.discard("sujan");suj_low(suj_balance()or 0)
-   return False,f"❌ {'Out of stock right now' if low or 'stock' in m.lower() else 'Order failed'}. ₦{price:,} refunded to your wallet.",None,p,oid
+   return False,"Not available now, try again later",None,p,None
   if not det:det="Order placed ✅\n"+json.dumps(d.get("data",d)if isinstance(d,dict)else d,ensure_ascii=False,indent=1)[:3500]
-  dd=d.get("data")if isinstance(d,dict)and isinstance(d.get("data"),dict)else{}
-  ext=_pick(dd,"order_id","id","reference")or _pick(d,"order_id","reference")
   q("UPDATE log_stock SET status='sold',details=%s,api_response=%s,external_id=%s WHERE id=%s",(det,raw,str(ext or""),oid))
-  if sid:send(sid,f"🔌 API LOG SALE\nOrder ID: {oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid})\nSold: ₦{price:,} • Cost: ₦{p['cost']*(setting('SUJAN_RATE')or 1):,.0f}\nProfit: ₦{price-p['cost']*(setting('SUJAN_RATE')or 1):,.0f}")
-  return True,"✅ Log Purchased",det,p,oid
+  if sid:send(sid,f"🔌 API LOG SALE\nOrder ID: {ext or oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid})\nSold: ₦{price:,} • Cost: ₦{p['cost']*(setting('SUJAN_RATE')or 1):,.0f}\nProfit: ₦{price-p['cost']*(setting('SUJAN_RATE')or 1):,.0f}")
+  return True,"✅ Log Purchased",det,p,str(ext or oid)
  finally:LOCKS.discard(key)
 def catcb(c):
  s="logcat:"+str(c)
@@ -437,6 +475,14 @@ def suj_test_print():
  if not SUJK:print("SUJAN TEST: SUJAN_API_KEY missing",flush=True);return
  for path in("/balance","/products"):
   c,d=suj_raw(path);print(f"SUJAN TEST {path} HTTP {c}",flush=True)
+  if path=="/products":
+   it=_list(d)
+   if it and isinstance(it[0],dict):print("SUJAN /products first item keys:",list(it[0].keys())[:30],flush=True)
+   try:print("SUJAN products parsed:",len(suj_products()),flush=True)
+   except Exception as e:print("SUJAN parse error",repr(e),flush=True)
+  if path=="/balance":
+   try:CACHE.pop("suj_bal",None);print("SUJAN balance read:",suj_balance(),flush=True)
+   except Exception as e:print("SUJAN balance error",repr(e),flush=True)
 async def poll_num(ctx,oid,chat=None,mid=None):
  codes=[];last=0
  for _ in range(120):
@@ -640,14 +686,14 @@ async def cb(up,ctx):
     await qq.edit_message_text("Pending Payouts 💸\n\n" + "\n\n".join(lines or ["No pending payout."]), reply_markup=M(kb))
  elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")],[B("My Logs 🪵",callback_data="my_logs:0"),B("Funding History 💰",callback_data="funding_history:0")]]+nav(None)))
  elif d.startswith("my_logs:"):
-  page=int(d.split(":")[1]);rows=q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
+  page=int(d.split(":")[1]);rows=q("SELECT COALESCE(NULLIF(s.external_id,''),s.id::text),COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
   per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
   txt="🪵 Logs History\n\n"+("\n\n".join([f"Order ID: {sid}\n{c or '-'} | {ti or 'Deleted log'}\nPrice: ₦{pr or 0:,}\nDate: {(at or 'Not recorded')[:16].replace('T',' ')}\nDetails: {det}"for sid,c,ti,pr,at,det in chunk])or"No logs purchased yet.")
   await qq.edit_message_text(txt,reply_markup=M(nav("wallet",page,total,"my_logs")))
  elif d.startswith("viewlog:"):
-  sid=int(d.split(":")[1]);r=q("SELECT COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.id=%s AND s.buyer_id=%s AND s.status='sold'",(sid,u.id),1)
+  sid=int(d.split(":")[1]);r=q("SELECT COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details,COALESCE(NULLIF(s.external_id,''),s.id::text)FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.id=%s AND s.buyer_id=%s AND s.status='sold'",(sid,u.id),1)
   if not r:await qq.edit_message_text("❌ Log not found.",reply_markup=M(nav("my_logs:0")));return
-  await qq.edit_message_text(f"🪵 Log Purchased\n\nOrder ID: {sid}\n{r[0] or '-'} | {r[1] or 'Deleted log'}\nPrice: ₦{r[2] or 0:,}\nDate: {(r[3] or 'Not recorded')[:16].replace('T',' ')}\n\nDetails:\n{r[4]}",reply_markup=M(nav("my_logs:0")))
+  await qq.edit_message_text(f"🪵 Log Purchased\n\nOrder ID: {r[5]}\n{r[0] or '-'} | {r[1] or 'Deleted log'}\nPrice: ₦{r[2] or 0:,}\nDate: {(r[3] or 'Not recorded')[:16].replace('T',' ')}\n\nDetails:\n{r[4]}",reply_markup=M(nav("my_logs:0")))
  elif d.startswith("funding_history:"):
   page=int(d.split(":")[1]);rows=q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST,ref DESC",(u.id,))
   per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
@@ -1503,7 +1549,7 @@ def web_wallet_check(ref):
 def web_my_logs():
  uid=web_uid()
  if not uid:return need_login()
- rows=q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold'ORDER BY s.id DESC LIMIT 50",(uid,))or[]
+ rows=q("SELECT COALESCE(NULLIF(s.external_id,''),s.id::text),COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold'ORDER BY s.id DESC LIMIT 50",(uid,))or[]
  h="<h1>My Logs</h1><p class=sub>All logs wey you don buy.</p>"
  if not rows:h+="<div class=card>No logs purchased yet.<a class=btn href='/'>Buy Logs</a></div>"
  for sid,cat,title,price,created,details in rows:
@@ -1965,7 +2011,7 @@ def dash_sujan():
   h+=f"<p class=muted>Example: {esc(ex['title'][:40])} costs ₦{ex['cost']:,.0f} → you sell ₦{ex['price']:,}</p>"
  h+="<button class=btn>Save Markups</button></form></div>"
  rate=setting("SUJAN_RATE")or 1
- h+="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Sujan products</h3><p class=muted>Cost → markup → your selling price. Out of stock also shows when your Sujan balance cannot cover the cost.</p>"+("".join(f"<div class=list><span class=tag>{esc(x['cat'])}</span><b style='display:block'>{esc(x['title'])}</b><div class=muted>Cost ₦{x['cost']*rate:,.0f} • Markup {x['pct']:g}% • Sells <b class=price style='font-size:15px'>₦{x['price']:,}</b> • {'Stock '+esc(sstock(x))if x['stock']!=0 else'Out of stock'}</div></div>"for x in ps[:300])or"<p class=muted>No products returned by the API.</p>")+"</div>"
+ h+="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Sujan products</h3><p class=muted>Cost → markup → your selling price. Real Sujan stock is always shown. If your Sujan balance cannot cover an order, the buyer is not charged and sees: Not available now, try again later.</p>"+("".join(f"<div class=list><span class=tag>{esc(x['cat'])}</span><b style='display:block'>{esc(x['title'])}</b><div class=muted>Cost ₦{x['cost']*rate:,.0f} • Markup {x['pct']:g}% • Sells <b class=price style='font-size:15px'>₦{x['price']:,}</b> • {'Stock '+esc(sstock(x))if x['stock']!=0 else'Out of stock'}</div></div>"for x in ps[:300])or"<p class=muted>No products returned by the API.</p>")+"</div>"
  c1,d1=suj_raw("/balance");c2,d2=suj_raw("/products")
  h+=f"<div class=card style='margin-top:12px'><h3>API test (raw reply)</h3><p class=muted>Copy this and send it to whoever is fixing your code if prices or stock look wrong.</p><pre>/balance HTTP {c1}\n{esc(json.dumps(d1,ensure_ascii=False,indent=1)[:2000])}\n\n/products HTTP {c2}\n{esc(json.dumps(d2,ensure_ascii=False,indent=1)[:4000])}</pre></div>"
  last=q("SELECT id,status,api_title,api_response FROM log_stock WHERE source='sujan' ORDER BY id DESC LIMIT 5")or[]
@@ -2261,13 +2307,13 @@ def admin_orders():
  if not uid:return admin_denied()
  src=request.args.get("src","");w=" AND COALESCE(s.source,'')='sujan'"if src=="sujan"else(" AND COALESCE(s.source,'')<>'sujan'"if src=="store"else"")
  t=q("SELECT COUNT(*),COUNT(*)FILTER(WHERE status='sold'),COALESCE(SUM(sold_price)FILTER(WHERE status='sold'),0),COUNT(*)FILTER(WHERE status IN('api_check','processing'))FROM log_stock s WHERE status NOT IN('available','paused')"+w,(),1)
- rows=q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.status,s.sold_at,s.buyer_id,u.username,COALESCE(s.source,''),s.details,s.api_cost FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.status NOT IN('available','paused')"+w+" ORDER BY(s.status='api_check')DESC,s.id DESC LIMIT 100")or[]
+ rows=q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.status,s.sold_at,s.buyer_id,u.username,COALESCE(s.source,''),s.details,s.api_cost,COALESCE(NULLIF(s.external_id,''),s.id::text)FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.status NOT IN('available','paused')"+w+" ORDER BY(s.status='api_check')DESC,s.id DESC LIMIT 100")or[]
  chips="<div class=cats>"+"".join(f"<a class='chip{' on'if src==k else''}' href='/admin/orders{('?src='+k)if k else''}'>{lab}</a>"for k,lab in[("","All"),("store","Store"),("sujan","Sujan API")])+"</div>"
  h=f"<h1>Orders 🛍️</h1><p class=sub>All log purchases • Admin + Vendor + Sujan API</p>{chips}<div class=stats><div class=stat><small>Orders</small><b>{t[0]}</b></div><div class=stat><small>Delivered</small><b class=ok>{t[1]}</b></div><div class=stat><small>Revenue</small><b style='font-size:17px'>₦{t[2]:,}</b></div><div class=stat><small>Needs check</small><b class=bad>{t[3]}</b></div></div><a class=sbtn href='/admin/admin-sales'>🧾 Vendor payout history</a>"
  if not rows:h+="<div class=card>No orders yet.</div>"
- for oid,c,ti,pr,stt,at,buyer,un,src_,det,cost in rows:
+ for oid,c,ti,pr,stt,at,buyer,un,src_,det,cost,shown_id in rows:
   costs=f" • Cost ₦{(cost or 0)*(setting('SUJAN_RATE')or 1):,.0f}"if src_=="sujan"and cost else""
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>{'Sujan API'if src_=='sujan'else'Store'} • Order {oid}</span><h3>{esc(' | '.join(x for x in(c,ti)if x))}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,}{costs} • {esc(str(at or'')[:16])}</p>{_badge(stt)}"
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{'Sujan API'if src_=='sujan'else'Store'} • Order {esc(shown_id)if stt!='api_check'else'Pending'}</span><h3>{esc(' | '.join(x for x in(c,ti)if x))}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,}{costs} • {esc(str(at or'')[:16])}</p>{_badge(stt)}"
   if stt=="api_check":h+=f"<p class=muted>Sujan did not answer. Check your Sujan order history, then deliver or refund.</p><form method=post action='/admin/orders/{oid}/deliver'><textarea name=details rows=3 required placeholder='Paste the log details from Sujan'></textarea><button class='sbtn y'>Deliver</button></form><form method=post action='/admin/orders/{oid}/refund' onsubmit=\"return confirm('Refund this buyer?')\"><button class='sbtn r'>Refund</button></form>"
   elif det:h+=f"<details><summary class=muted style='margin-top:8px;cursor:pointer'>Show backend</summary><div class=bk id=od{oid}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('od{oid}',this)\">📋 Copy</button></details>"
   h+="</div>"
@@ -2276,14 +2322,14 @@ def admin_orders():
 def admin_order_deliver(oid):
  if not admin_ok():return admin_denied()
  d=request.form.get("details","").strip()
- r=q("UPDATE log_stock SET status='sold',details=%s WHERE id=%s AND status='api_check'RETURNING buyer_id,api_title",(d,oid),1)if d else None
- if r:send(r[0],f"✅ Your log order {oid} is ready.\n{r[1] or''}\n\n{d}")
+ r=q("UPDATE log_stock SET status='sold',details=%s WHERE id=%s AND status='api_check'RETURNING buyer_id,api_title,COALESCE(NULLIF(external_id,''),id::text)",(d,oid),1)if d else None
+ if r:send(r[0],f"✅ Your log order {r[2]} is ready.\n{r[1] or''}\n\n{d}")
  return redirect("/admin/orders")
 @web.route("/admin/orders/<int:oid>/refund",methods=["POST"])
 def admin_order_refund(oid):
  if not admin_ok():return admin_denied()
- r=q("UPDATE log_stock SET status='api_refunded' WHERE id=%s AND status='api_check'RETURNING buyer_id,sold_price",(oid,),1)
- if r and r[1]:refund(r[0],r[1],f"Refund: log order {oid}");send(r[0],f"↩️ Log order {oid} could not be completed. ₦{r[1]:,} has been refunded to your wallet.")
+ r=q("UPDATE log_stock SET status='api_refunded' WHERE id=%s AND status='api_check'RETURNING buyer_id,sold_price,COALESCE(NULLIF(external_id,''),id::text)",(oid,),1)
+ if r and r[1]:refund(r[0],r[1],f"Refund: log order {r[2]}");send(r[0],f"↩️ Log order {r[2]} could not be completed. ₦{r[1]:,} has been refunded to your wallet.")
  return redirect("/admin/orders")
 @web.route("/paystack/callback")
 def pay_cb():

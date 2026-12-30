@@ -120,7 +120,7 @@ def setting(k):
  r=q("SELECT value FROM settings WHERE key=%s",(k,),1)
  try:return float(r[0]) if r else float(env(k))
  except:return {"FIVESIM_RATE":1600,"FIVESIM_PROFIT":1000,"GLOBERBOOST_RATE":1500,"GLOBERBOOST_PROFIT":1000}.get(k,0)
-def is_super(u):return bool(u and u.username and u.username.lower()==SUPER)
+def is_super(u):return bool(u and is_admin(u.id,u.username or ""))
 is_admin=lambda uid,uname="":bool((uname and uname.lower()==SUPER)or q("SELECT user_id FROM admins WHERE user_id=%s",(uid,),1))
 def role(u):
  if is_admin(u.id,u.username or ""):return "admin"

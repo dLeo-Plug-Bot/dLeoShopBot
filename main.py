@@ -942,7 +942,7 @@ def web_buy(pid):
   send(r[3],txt)
   sup=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1)
   if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
- return f"<meta name=viewport content='width=device-width,initial-scale=1'><h2>✅ Log Purchased</h2><p>{html.escape(r[0])} | {html.escape(r[1])}</p><p>Price: ₦{r[2]:,}</p><pre style='white-space:pre-wrap'>{html.escape(stock[1])}</pre><a href='/'>Back to shop</a>"
+ return page(uid,"Log Purchased","home",f"<div style='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px'><div class=card style='width:100%;max-width:520px;max-height:88vh;overflow:auto'><div class=tag>✅ Purchased</div><h1 style='font-size:24px'>{html.escape(r[0])}</h1><p class=muted>{html.escape(r[1])}</p><p class=price>₦{r[2]:,}</p><label>Backend Details</label><textarea id=backend readonly rows=8>{html.escape(stock[1])}</textarea><button class=btn onclick=\"navigator.clipboard.writeText(document.getElementById('backend').value);this.textContent='Copied ✅'\">📋 Copy All</button><a class='btn btn2' href='/'>Close</a></div></div>")
 def web_poll_num(oid):
  codes=[]
  for _ in range(120):

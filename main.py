@@ -165,7 +165,7 @@ def home_kb(u):
   q("INSERT INTO web_login(code,user_id,expires_at)VALUES(%s,%s,%s)",(hashlib.sha256(code.encode()).hexdigest(),u.id,(datetime.now(timezone.utc)+timedelta(minutes=10)).isoformat()))
   kb.append([B("🌐 Open Website",url=f"https://dleoplug.onrender.com/login?code={code}")])
  except Exception as e:print("WEB LOGIN BTN",repr(e),flush=True)
- r=role(u);kb.append([B({"super":"Admin Dashboard 👑","coadmin":"Co-Admin Dashboard🛡️","vendor":"Vendor Dashboard 🏪"}.get(r,"Become a vendor 🏪"),callback_data="admin" if r=="super" else"vendor")])
+ r=role(u);kb.append([B({"admin":"Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪"}.get(r,"Become a vendor 🏪"),callback_data="admin" if r=="admin" else"vendor")])
  return M(kb)
 async def show_home(m,u):
  b,s=bal(u.id);t=f"Welcome to DLEO PLUG SHOP! 😊\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}"

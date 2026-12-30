@@ -1263,7 +1263,7 @@ def web_support_ticket(tid):
 def dash_guard(uid,admin=False):
  rl,uname=web_role(uid)
  if admin and rl!="admin":return None
- if rl not in("admin","coadmin","vendor"):return None
+ if rl not in("admin","vendor"):return None
  return rl,uname
 @web.route("/dashboard/add-log",methods=["GET","POST"])
 def dash_add_log():

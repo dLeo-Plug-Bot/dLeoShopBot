@@ -546,7 +546,7 @@ async def cb(up,ctx):
  elif d=="vendor":
   v=q("SELECT status,role FROM vendors WHERE user_id=%s",(u.id,),1)
   if can(u):
-    rl=role(u);title={"admin":"Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"admin":100,"vendor":80}[rl]
+   rl=role(u);title={"admin":"Admin Dashboard 🛡️","vendor":"Vendor Dashboard 🏪"}[rl];pct={"admin":100,"vendor":80}[rl]
    await qq.edit_message_text(f"{title}\nYou earn {pct}% after 24hrs countdown.\nOnly your own logs.",reply_markup=M([[B("Add Log Stock 🪵",callback_data="v_add"),B("My Logs 📋",callback_data="v_my_logs:0")],[B("My Categories 🗂️",callback_data="v_categories:0"),B("My Stats 📊",callback_data="v_stats")],[B("Sales History 🧾",callback_data="v_earnings"),B("Edit Details 🏦",callback_data="v_edit")]]+nav(None)))
   elif v and v[0]=="pending":await qq.edit_message_text("⏳ Vendor application pending.",reply_markup=M(nav(None)))
   else:await qq.edit_message_text("Become a vendor 🏪\nSell logs and earn 80% after 24hrs.",reply_markup=M([[B("Apply ✅",callback_data="v_apply")]]+nav(None)))

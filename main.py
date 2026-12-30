@@ -366,7 +366,7 @@ async def admin_home(qq):
  [B("My Logs 📋",callback_data="vendor"),B("Broadcast 📢",callback_data="a_broadcast")]]+nav(None)))
 async def manage_list(qq,ctx,kind,page):
  if kind=="users":rows=q("SELECT user_id,username,balance FROM users ORDER BY user_id DESC");items=[(r[0],f"@{r[1]} ({r[0]}) ₦{r[2]or 0:,}")for r in rows];title,detail="👥 Manage Users","m_user"
- elif kind=="admins":rows=q("SELECT user_id,username FROM vendors WHERE role='coadmin'AND status='approved'");items=[(r[0],f"@{r[1]} ({r[0]})")for r in rows];title,detail="🛡️ Manage Admins","m_admin"
+ elif kind=="admins":rows=q("SELECT user_id,username FROM admins ORDER BY user_id DESC");items=[(r[0],f"@{r[1]} ({r[0]})")for r in rows];title,detail="🛡️ Manage Admins","m_admin"
  else:rows=q("SELECT user_id,username,status FROM vendors WHERE COALESCE(role,'vendor')='vendor'ORDER BY user_id DESC");items=[(r[0],f"@{r[1]} ({r[0]}) {r[2]}")for r in rows];title,detail="🏪 Manage Vendors","m_vendor"
  search=ctx.user_data.get(kind+"_search","")
  if search:items=[x for x in items if search.lower()in x[1].lower()]
@@ -640,7 +640,7 @@ async def cb(up,ctx):
  elif d.startswith("m_admin:"):
   uid=int(d.split(":")[1]);r=q("SELECT username,full_name,whatsapp_number,calling_number FROM vendors WHERE user_id=%s",(uid,),1)
   await qq.edit_message_text(f"🛡️ Co-Admin\nUSER ID: {uid}\nUsername: @{r[0]}\nName: {r[1]}\nWhatsApp: {r[2]}\nCalling: {r[3]}",reply_markup=M([[B("Remove Co-Admin 🗑️",callback_data=f"m_admin_rm:{uid}")],[B("Ban/Unban 🚫",callback_data=f"m_ban:{uid}"),B("Restrict/Unrestrict 🚫",callback_data=f"m_restrict:{uid}")]]+nav("m_admins:0")))
- elif d.startswith("m_admin_rm:"):uid=int(d.split(":")[1]);q("UPDATE vendors SET role='vendor',status='removed'WHERE user_id=%s",(uid,));CACHE.pop(f"role:{uid}",None);send(uid,"🛡️ Removed as co-admin.");await qq.edit_message_text("✅ Co-admin removed.",reply_markup=M(nav("m_admins:0")))
+  elif d.startswith("m_admin_rm:"):uid=int(d.split(":")[1]);q("DELETE FROM admins WHERE user_id=%s",(uid,));q("UPDATE vendors SET role='vendor',status='approved'WHERE user_id=%s",(uid,));CACHE.pop(f"role:{uid}",None);send(uid,"🛡️ Removed as co-admin.");await qq.edit_message_text("✅ Co-admin removed.",reply_markup=M(nav("m_admins:0")))
  elif d.startswith("m_vendor:"):
   uid=int(d.split(":")[1]);r=q("SELECT username,status,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name FROM vendors WHERE user_id=%s",(uid,),1);s=q("SELECT COUNT(*),COALESCE(SUM(amount),0)FROM payouts WHERE owner_id=%s",(uid,),1)
   await qq.edit_message_text(f"🏪 Vendor\nUSER ID: {uid}\nUsername: @{r[0]}\nStatus: {r[1]}\nName: {r[2]}\nWhatsApp: {r[3]}\nCalling: {r[4]}\nBank: {r[5]}\nAccount Number: {r[6]}\nAccount Name: {r[7]}\nSales: {s[0]} Earnings: ₦{s[1]:,}",reply_markup=M([[B("Approve ✅",callback_data=f"m_vapp:{uid}"),B("Reject ❌",callback_data=f"m_vrej:{uid}")],[B("Remove Vendor 🗑️",callback_data=f"m_vrm:{uid}")],[B("Ban/Unban 🚫",callback_data=f"m_ban:{uid}"),B("Restrict/Unrestrict 🚫",callback_data=f"m_restrict:{uid}")]]+nav("m_vendors:0")))
@@ -1372,14 +1372,14 @@ def dash_admins():
   target=request.form.get("user_id","").strip()
   if target.isdigit():add_coadmin(int(target));send(int(target),"✅ You are now co-admin, 90% after 24hrs.")
   return redirect("/dashboard/admins")
- rows=q("SELECT user_id,username FROM vendors WHERE role='coadmin'AND status='approved'")or[]
+ rows=q("SELECT user_id,username FROM admins ORDER BY user_id DESC")or[]
  h="<h1>Manage Admins 🛡️</h1><div class=card><form method=post><label>Co-Admin USER ID</label><input name=user_id required><button class=btn>Add Co-Admin</button></form></div>"
  for user_id,uname in rows:h+=f"<div class=card style='margin:10px 0'><h3>@{esc(uname)}</h3><p class=muted>{user_id}</p><form method=post action='/dashboard/admins/{user_id}/remove'><button class='btn btn2'>Remove Co-Admin</button></form></div>"
  return page(uid,"Admins","dashboard",h)
 @web.route("/dashboard/admins/<int:target>/remove",methods=["POST"])
 def dash_admin_remove(target):
  uid=web_uid()
- if uid and dash_guard(uid,True):q("UPDATE vendors SET role='vendor',status='removed'WHERE user_id=%s",(target,));CACHE.pop(f"role:{target}",None)
+ if uid and dash_guard(uid,True):q("DELETE FROM admins WHERE user_id=%s",(target,));q("UPDATE vendors SET role='vendor',status='approved'WHERE user_id=%s",(target,));CACHE.pop(f"role:{target}",None)
  return redirect("/dashboard/admins")
 @web.route("/dashboard/vendors")
 def dash_vendors():

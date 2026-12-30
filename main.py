@@ -706,7 +706,7 @@ async def msg(up,ctx):
  aw=ctx.user_data.pop("await",None)
  if aw=="a_addcat_name":
   name=text.strip()
-  if role(u)!="super":await up.message.reply_text("❌ Only super admin can add categories.");return
+  if role(u)!="admin":await up.message.reply_text("❌ Only super admin can add categories.");return
   if not name or len(name)>50:ctx.user_data["await"]="a_addcat_name";await up.message.reply_text("Send a valid category name (max 50 characters):");return
   if q("SELECT id FROM log_categories WHERE lower(name)=lower(%s)",(name,),1):await up.message.reply_text(f"⚠️ Category already exists: {name}",reply_markup=M([[B("Manage Categories 🗂️",callback_data="a_cats")]]+nav(None)));return
   q("INSERT INTO log_categories(name)VALUES(%s)",(name,))
@@ -1212,7 +1212,7 @@ def support_init():
  q("CREATE TABLE IF NOT EXISTS support_messages(id SERIAL PRIMARY KEY,ticket_id INT,sender_id BIGINT,is_admin BOOLEAN DEFAULT FALSE,message TEXT,created_at TEXT)")
 def web_role(uid):
  me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
- if uname.lower()==SUPER:return"super",uname
+ if uname.lower()==SUPER:return"admin",uname
  v=q("SELECT status,role FROM vendors WHERE user_id=%s",(uid,),1)
  return((v[1]or"vendor")if v and v[0]=="approved"else"pending"if v and v[0]=="pending"else"user"),uname
 @web.route("/support",methods=["GET","POST"])
@@ -1229,7 +1229,7 @@ def web_support():
    if sup:send(sup,f"🎧 Website Support Ticket #{tid}\n@{uname} ({uid})\n{subj}\n\n{msg}\n\nReply on website: /support/{tid}")
    return redirect(f"/support/{tid}")
  rows=q("SELECT id,subject,status,created_at,user_id FROM support_tickets WHERE user_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
- if rl=="super":rows=q("SELECT id,subject,status,created_at,user_id FROM support_tickets ORDER BY id DESC LIMIT 50")or[]
+ if rl=="admin":rows=q("SELECT id,subject,status,created_at,user_id FROM support_tickets ORDER BY id DESC LIMIT 50")or[]
  h="<h1>Support 🎧</h1><p class=sub>Create a ticket. Admin reply go show here.</p><div class=card><form method=post><label>Subject</label><input name=subject placeholder='Payment, number, log, boost...'><label>Message</label><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Create Ticket</button></form></div><h2>My Tickets</h2>"
  if not rows:h+="<div class=card>No ticket yet.</div>"
  for tid,subj,status,created,owner in rows:h+=f"<a class=list href='/support/{tid}'><span class=tag>{esc(status)}</span><h3>#{tid} {esc(subj)}</h3><div class=muted>User {owner} • {esc(str(created or'')[:16])}</div></a>"

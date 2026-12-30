@@ -913,11 +913,19 @@ def home_page():
  for c in cats:h+=f"<button class=chip onclick=\"filterCat(this,'{esc(c)}')\">{esc(c)}</button>"
  h+="</div><div class=grid>"
  for r in shown:
-  btn=f"<form method=post action='/buy/{r[0]}' onsubmit=\"return confirm('Buy for ₦{r[3]:,}?')\"><button class=btn>Buy Now</button></form>"if r[4]else"<button class='btn btn2' disabled>Out of Stock</button>"
+  btn=f"<a class=btn href='/product/{r[0]}'>View Details</a>"if r[4]else"<button class='btn btn2' disabled>Out of Stock</button>"
   h+=f"<article class='card item' data-cat='{esc(r[1])}'><span class=tag>{esc(r[1])}</span><h3>{esc(r[2])}</h3><div class=price>₦{r[3]:,}</div><div class=muted>Stock: {r[4]}</div>{btn}</article>"
  h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
  h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
  return page(uid,"Home","home",h)
+ @web.route("/product/<int:pid>")
+def product(pid):
+  r=q("SELECT category,title,price,description FROM log_products WHERE id=%s AND status='active'",(pid,),1)
+  if not r:return "❌ Product not found. <a href='/'>Back</a>"
+  s=q("SELECT COUNT(*)FROM log_stock WHERE product_id=%s AND status='available'",(pid,),1)[0]
+  d=esc(r[3]or"No description yet.").replace(chr(10),"<br>")
+  b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button>Buy Now</button></form>"if s else"<button disabled>Out of Stock</button>"
+  return f"<meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:sans-serif;background:#0f172a;color:white;padding:20px'><a href='/' style='color:#38bdf8'>← Back</a><p>{esc(r[0])}</p><h1>{esc(r[1])}</h1><h2>₦{r[2]:,}</h2><p>Stock: {s}</p><div style='background:#1e293b;padding:15px;border-radius:10px;line-height:1.6'>{d}</div><br>{b}</body>"
 @web.route("/buy/<int:pid>",methods=["POST"])
 def web_buy(pid):
  uid=web_uid()

@@ -1124,6 +1124,10 @@ def web_wallet():
  for amt,note,created in txs:
   h+=f"<div class=list><div class=row><b>{esc(note)}</b><span class='{'ok'if amt>0 else'bad'}'>{'₦'+format(amt,',')if amt>0 else'-₦'+format(abs(amt),',')}</span></div><div class=muted>{esc(str(created or'')[:16])}</div></div>"
  return page(uid,"Wallet","wallet",h)
+ def is_admin(uid,uname=""):
+  q("CREATE TABLE IF NOT EXISTS admins(user_id BIGINT PRIMARY KEY,username TEXT,added_by TEXT,created_at TIMESTAMP DEFAULT NOW())");q("UPDATE vendors SET role='vendor' WHERE role='coadmin'")
+  if uname and uname.lower()==SUPER:return True
+  return bool(q("SELECT user_id FROM admins WHERE user_id=%s",(uid,),1))
 @web.route("/wallet/fund",methods=["POST"])
 def web_wallet_fund():
  uid=web_uid()

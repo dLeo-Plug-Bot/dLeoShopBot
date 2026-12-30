@@ -924,8 +924,8 @@ def product(pid):
   if not r:return "❌ Product not found. <a href='/'>Back</a>"
   s=q("SELECT COUNT(*)FROM log_stock WHERE product_id=%s AND status='available'",(pid,),1)[0]
   d=esc(r[3]or"No description yet.").replace(chr(10),"<br>")
- b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button class=btn>Buy Now</button></form>"if s else"<button class='btn btn2' disabled>Out of Stock</button>"
- return page(web_uid(),r[1],"home",f"<p><a href='/'>← Back to Shop</a></p><div class=card><span class=tag>{esc(r[0])}</span><h1>{esc(r[1])}</h1><div class=price>₦{r[2]:,}</div><p class=muted>Stock available: {s}</p><h3>Description</h3><p style='line-height:1.7'>{d}</p>{b}</div>")
+  b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button class=btn>Buy Now</button></form>"if s else"<button class='btn btn2' disabled>Out of Stock</button>"
+  return page(web_uid(),r[1],"home",f"<p><a href='/'>← Back to Shop</a></p><div class=card><span class=tag>{esc(r[0])}</span><h1>{esc(r[1])}</h1><div class=price>₦{r[2]:,}</div><p class=muted>Stock available: {s}</p><h3>Description</h3><p style='line-height:1.7'>{d}</p>{b}</div>")
 @web.route("/buy/<int:pid>",methods=["POST"])
 def web_buy(pid):
  uid=web_uid()

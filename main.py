@@ -536,7 +536,7 @@ async def cb(up,ctx):
    owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
    if owner and owner[0]and owner[0].lower()==SUPER:await notify(ctx,f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{u.username} ({u.id})")
    else:
-    v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
+    v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=80 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
     details=f"Log: {r[0]} | {r[1]}\nBuyer: @{u.username} ({u.id})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
     pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
     name="Co-Admin"if rl=="coadmin"else"Vendor";extra=f"\nMaintenance (10%): ₦{r[2]-amt:,}"if rl=="coadmin"else""
@@ -943,10 +943,10 @@ def web_buy(pid):
  if owner and owner[0]and owner[0].lower()==SUPER:
   send(r[3],f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{uname} ({uid}) [Website]")
  else:
-  v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=90 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
+  v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=80 if rl=="coadmin"else 80;amt=int(r[2]*pct/100)
   details=f"Log: {r[0]} | {r[1]}\nBuyer: @{uname} ({uid})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
   pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
-  name="Co-Admin"if rl=="coadmin"else"Vendor";extra=f"\nMaintenance (10%): ₦{r[2]-amt:,}"if rl=="coadmin"else""
+  name="Vendor";extra=""
   txt=f"🪵 {name} Log Sale\n\nPayout ID: {pid2}\n{details}\nSale Price: ₦{r[2]:,}\n{name} Earning ({pct}%): ₦{amt:,}{extra}\n⏰ 24hrs countdown started."
   send(r[3],txt)
   sup=q("SELECT user_id FROM users WHERE lower(username)=%s",(SUPER,),1)

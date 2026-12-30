@@ -902,7 +902,7 @@ def pw_hash(p,salt=None):
  salt=salt or secrets.token_hex(16);return salt+"$"+hashlib.pbkdf2_hmac("sha256",p.encode(),bytes.fromhex(salt),200000).hex()
 def set_login(uid):
  resp=make_response(redirect("/"));resp.set_cookie("dleo_uid",f"{uid}.{web_sig(uid)}",max_age=2592000,httponly=True,secure=True,samesite="Lax");return resp
- @web.route("/telegram-auth")
+@web.route("/telegram-auth")
 def telegram_auth():
  d=dict(request.args);h=d.pop("hash","")
  check="\n".join(f"{k}={d[k]}"for k in sorted(d))

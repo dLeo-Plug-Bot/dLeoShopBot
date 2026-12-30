@@ -1263,7 +1263,7 @@ def dash_add_log():
   return page(uid,"Add Log","dashboard",f"<div class=card>✅ Log added.<br>{esc(cat)} | {esc(title)} | ₦{price:,}<br>Backend: {len(backs)}<a class=btn href='/dashboard/my-logs'>My Logs</a></div>")
  cats=q("SELECT name FROM log_categories ORDER BY name")or[]
  opts="".join(f"<option>{esc(c[0])}</option>"for c in cats)
- h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Description</label><textarea name=description rows=4 placeholder='Write product details...'></textarea><label>Price Per Log</label>/label><input name=price type=number required min=1><label>Backend Logs, one per line</label><textarea name=backends required rows=8></textarea><button class=btn>Add Log</button></form></div>"
+ h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Description</label><textarea name=description rows=4 placeholder='Write product details...'></textarea>Price Per Log</label><input name=price type=number required min=1><label> Logs, one per line</label><textarea name=backends required rows=8></textarea><button class=btn>Add Log</button></form></div>"
  return page(uid,"Add Log","dashboard",h)
 @web.route("/dashboard/my-logs")
 def dash_my_logs():

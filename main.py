@@ -901,10 +901,26 @@ def page(uid,title,active,body):
 def pw_hash(p,salt=None):
  salt=salt or secrets.token_hex(16);return salt+"$"+hashlib.pbkdf2_hmac("sha256",p.encode(),bytes.fromhex(salt),200000).hex()
 def set_login(uid):
+ @web.route("/telegram-auth")
+def telegram_auth():
+ d=dict(request.args);h=d.pop("hash","")
+ check="\n".join(f"{k}={d[k]}"for k in sorted(d))
+ secret=hashlib.sha256(TOKEN.encode()).digest()
+ if not hmac.compare_digest(h,hmac.new(secret,check.encode(),hashlib.sha256).hexdigest()):return redirect("/?auth=1")
+ if time.time()-int(d.get("auth_date",0))>86400:return redirect("/?auth=1")
+ uid=int(d["id"]);q("INSERT INTO users(user_id,username)VALUES(%s,%s)ON CONFLICT(user_id)DO UPDATE SET username=EXCLUDED.username",(uid,d.get("username","")))
+ cur=web_uid()
+ if cur and cur!=uid:
+  old=q("SELECT COALESCE(balance,0),COALESCE(spent,0),email,password_hash FROM users WHERE user_id=%s",(cur,),1)
+  if old:
+   q("UPDATE users SET balance=COALESCE(balance,0)+%s,spent=COALESCE(spent,0)+%s,email=COALESCE(email,%s),password_hash=COALESCE(password_hash,%s)WHERE user_id=%s",(old[0],old[1],old[2],old[3],uid))
+   for sql in["UPDATE transactions SET user_id=%s WHERE user_id=%s","UPDATE payments SET user_id=%s WHERE user_id=%s","UPDATE number_orders SET user_id=%s WHERE user_id=%s","UPDATE boost_orders SET user_id=%s WHERE user_id=%s","UPDATE support_tickets SET user_id=%s WHERE user_id=%s","UPDATE log_stock SET buyer_id=%s WHERE buyer_id=%s","UPDATE log_products SET vendor_id=%s WHERE vendor_id=%s","UPDATE payouts SET owner_id=%s WHERE owner_id=%s"]:
+    try:q(sql,(uid,cur))
+    except:pass
+   q("DELETE FROM users WHERE user_id=%s",(cur,))
+ return set_login(uid)
  resp=make_response(redirect("/"));resp.set_cookie("dleo_uid",f"{uid}.{web_sig(uid)}",max_age=2592000,httponly=True,secure=True,samesite="Lax");return resp
-def login_page(msg=""):
- inp="width:100%;box-sizing:border-box;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0";btn="display:block;width:100%;text-align:center;background:#ffd54a;color:#171200;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px";card="background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px;margin:16px 0"
- return f"<meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;padding:24px 16px;max-width:520px;margin:auto'><h2>DLEO <span style='color:#ffd54a'>PLUG</span></h2>{('<div style='+chr(39)+card+chr(39)+'>'+esc(msg)+'</div>')if msg else''}<div id=login style='{card}'><form method=post action='/email-login'><label>Email</label><input style='{inp}' type=email name=email required autocomplete=email><label>Password</label><input style='{inp}' type=password name=password required autocomplete=current-password><button style='{btn}'>Log In</button></form><p style='text-align:center;color:#a7a7b3'>New here? <a href='#' onclick='showForm(\"register\");return false' style='color:#ffd54a;font-weight:800'>Create an Account</a></p></div><div id=register style='{card};display:none'><h3>Create Account</h3><form method=post action='/register'><label>Username</label><input style='{inp}' name=username required autocomplete=username><label>Email</label><input style='{inp}' type=email name=email required autocomplete=email><label>Password</label><input style='{inp}' type=password name=password required minlength=6 autocomplete=new-password><button style='{btn}'>Create Account</button></form><p style='text-align:center;color:#a7a7b3'>Already have an account? <a href='#' onclick='showForm(\"login\");return false' style='color:#ffd54a;font-weight:800'>Log In</a></p></div><a href='/guest' style='{btn};background:#22222c;color:#fff;text-decoration:none'>Continue as Guest</a><p style='color:#a7a7b3'>Already have a Telegram account? Log in through the bot once, then add your email and password from your Profile so both accounts stay linked.</p><script>function showForm(id){{document.getElementById('login').style.display=id=='login'?'block':'none';document.getElementById('register').style.display=id=='register'?'block':'none'}}</script></body>"
+def login_page(msg=""):return redirect("/?auth=1")
 @web.route("/email-login",methods=["POST"])
 def web_email_login():
  email=request.form.get("email","").strip().lower();p=request.form.get("password","");r=q("SELECT user_id,password_hash FROM users WHERE lower(email)=%s",(email,),1)
@@ -927,18 +943,20 @@ def web_set_email():
 @web.route("/")
 def home_page():
  uid=web_uid()
- if not uid:return login_page()
- b,s=bal(uid);cat=request.args.get("cat","")
+  b,s=bal(uid)if uid else(0,0);cat=request.args.get("cat","")
  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>''AND s.details<>'None'WHERE COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
  cats=sorted(set(r[1]for r in rows if r[1]));shown=[r for r in rows if not cat or r[1]==cat]
- h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#171200;color:#ffd54a' href='/wallet'>Add Funds</a></section><h1>Buy Logs</h1><p class=sub>Instant delivery. Real stock, updated live.</p><input id=q placeholder='Search logs...' oninput=\"document.querySelectorAll('.item').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(this.value.toLowerCase())?'':'none')\"><div><a class='chip{' on'if not cat else''}' href='/'>All</a>"
- for c in cats:h+=f"<button class=chip onclick=\"filterCat(this,'{esc(c)}')\">{esc(c)}</button>"
+ hero=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#171200;color:#ffd54a' href='/wallet'>Add Funds</a></section>"if uid else"<section class=hero><small>Welcome to DLEO PLUG</small><strong>Browse Products</strong><span>Check prices freely. Log in when you are ready to buy.</span><button class=btn style='background:#171200;color:#ffd54a' onclick=\"showAuth('login')\">Log In / Create Account</button></section>"
+ h=hero+"<h1>Buy Logs</h1><p class=sub>Instant delivery. Real stock, updated live.</p><input id=q placeholder='Search logs...' oninput=\"document.querySelectorAll('.item').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(this.value.toLowerCase())?'':'none')\"><div class=catbar><button type=button class='chip on' data-cat='' onclick='filterCat(this)'>All</button>"
+ for c in cats:h+=f"<button type=button class=chip data-cat=\"{esc(c)}\" onclick='filterCat(this)'>{esc(c)}</button>"
  h+="</div><div class=grid>"
  for r in shown:
   btn=f"<a class=btn href='/product/{r[0]}'>View Details</a>"if r[4]else"<button class='btn btn2' disabled>Out of Stock</button>"
-  h+=f"<article class='card item' data-cat='{esc(r[1])}'><span class=tag>{esc(r[1])}</span><h3>{esc(r[2])}</h3><div class=price>₦{r[3]:,}</div><div class=muted>Stock: {r[4]}</div>{btn}</article>"
+  h+=f"<article class='card item' data-cat=\"{esc(r[1])}\"><span class=tag>{esc(r[1])}</span><h3>{esc(r[2])}</h3><div class=price>₦{r[3]:,}</div><div class=muted>Stock: {r[4]}</div>{btn}</article>"
  h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
- h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
+ h+="<script>function filterCat(btn){let cat=btn.dataset.cat;document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
+
+
  return page(uid,"Home","home",h)
 @web.route("/product/<int:pid>")
 def product(pid):

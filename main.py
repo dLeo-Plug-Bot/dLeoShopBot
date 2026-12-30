@@ -944,7 +944,7 @@ def web_set_email():
 @web.route("/")
 def home_page():
  uid=web_uid()
-  b,s=bal(uid)if uid else(0,0);cat=request.args.get("cat","")
+ b,s=bal(uid)if uid else(0,0);cat=request.args.get("cat","")
  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>''AND s.details<>'None'WHERE COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
  cats=sorted(set(r[1]for r in rows if r[1]));shown=[r for r in rows if not cat or r[1]==cat]
  hero=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#171200;color:#ffd54a' href='/wallet'>Add Funds</a></section>"if uid else"<section class=hero><small>Welcome to DLEO PLUG</small><strong>Browse Products</strong><span>Check prices freely. Log in when you are ready to buy.</span><button class=btn style='background:#171200;color:#ffd54a' onclick=\"showAuth('login')\">Log In / Create Account</button></section>"
@@ -958,7 +958,7 @@ def home_page():
  h+="<script>function filterCat(btn){let cat=btn.dataset.cat;document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
 
 
- return page(uid,"Home","home",h)
+  return page(uid,"Home","home",h)
 @web.route("/product/<int:pid>")
 def product(pid):
   r=q("SELECT category,title,price,description FROM log_products WHERE id=%s AND status='active'",(pid,),1)

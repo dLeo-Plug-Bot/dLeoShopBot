@@ -918,7 +918,7 @@ def home_page():
  h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
  h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
  return page(uid,"Home","home",h)
- @web.route("/product/<int:pid>")
+@web.route("/product/<int:pid>")
 def product(pid):
   r=q("SELECT category,title,price,description FROM log_products WHERE id=%s AND status='active'",(pid,),1)
   if not r:return "❌ Product not found. <a href='/'>Back</a>"

@@ -1342,7 +1342,7 @@ def login_back(err,tab="login"):
  return redirect(back+"?login=1&lerr="+err+"&tab="+tab+"&next="+quote(nxt,safe=""))
 def page(uid,title,active,body):
  b,s=bal(uid)if uid else(0,0)
- nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","🏠","Home"),("numbers","/numbers","📱","Numbers"),("boost","/boost","🚀","Boost"),("wallet","/wallet","💰","Wallet"),("profile","/profile","👤","Profile")])
+ nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","🏠","Home"),("numbers","/numbers","📞","Numbers"),("boost","/boost","🚀","Boost"),("wallet","/wallet","💰","Wallet"),("profile","/profile","👤","Profile")])
  css=CSS
  support=""if active=="support"else fab_html(uid)
  pill=f"<a class=bal href='/wallet'>₦{b:,}</a>"if uid else"<a class=bal href='/?login=1' onclick='openLogin();return false'>Log In</a>"

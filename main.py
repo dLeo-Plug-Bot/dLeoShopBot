@@ -1802,11 +1802,21 @@ def web_dashboard():
 def web_become_vendor():
  uid=web_uid()
  if not uid:return need_login()
- f=request.form;vals=[f.get(k,"").strip()for k in("full_name","whatsapp_number","calling_number","bank_name","account_number","account_name")];me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
- if not all(vals):return page(uid,"Become a Vendor","profile","<div class=card>❌ Fill all fields.<a class=btn href='/dashboard'>Back</a></div>")
- q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name)VALUES(%s,%s,'pending','vendor',%s,%s,%s,%s,%s,%s)ON CONFLICT(user_id)DO UPDATE SET username=EXCLUDED.username,status='pending',role='vendor',full_name=EXCLUDED.full_name,whatsapp_number=EXCLUDED.whatsapp_number,calling_number=EXCLUDED.calling_number,bank_name=EXCLUDED.bank_name,account_number=EXCLUDED.account_number,account_name=EXCLUDED.account_name",(uid,uname,*vals));CACHE.pop(f"role:{uid}",None);sup=super_id()
- if sup:send(sup,f"🏪 VENDOR APPLICATION (Website)\n@{uname} ({uid})\nName: {vals[0]}\nWhatsApp: {vals[1]}\nCalling: {vals[2]}\nBank: {vals[3]}\nAccount Number: {vals[4]}\nAccount Name: {vals[5]}")
- return page(uid,"Become a Vendor","profile","<div class=card>✅ Application submitted. Admin go review am.<a class=btn href='/profile'>Back to Profile</a></div>")
+ try:
+  f=request.form;vals=[f.get(k,"").strip()for k in("full_name","whatsapp_number","calling_number","bank_name","account_number","account_name")]
+  if not all(vals):return page(uid,"Become a Vendor","profile","<div class=card>❌ Fill all fields.<a class=btn href='/vendor'>Back</a></div>")
+  me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
+  q("UPDATE vendors SET username=%s,status='pending',role='vendor',full_name=%s,whatsapp_number=%s,calling_number=%s,bank_name=%s,account_number=%s,account_name=%s WHERE user_id=%s",(uname,*vals,uid))
+  q("INSERT INTO vendors(user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name) SELECT %s,%s,'pending','vendor',%s,%s,%s,%s,%s,%s WHERE NOT EXISTS (SELECT 1 FROM vendors WHERE user_id=%s)",(uid,uname,*vals,uid))
+  CACHE.pop(f"role:{uid}",None)
+  try:
+   sup=super_id()
+   if sup:send(sup,f"🏪 VENDOR APPLICATION (Website)\n@{uname} ({uid})\nName: {vals[0]}\nWhatsApp: {vals[1]}\nCalling: {vals[2]}\nBank: {vals[3]}\nAccount Number: {vals[4]}\nAccount Name: {vals[5]}")
+  except Exception as e:print("VENDOR NOTIFY",repr(e),flush=True)
+  return page(uid,"Become a Vendor","profile","<div class=card>✅ Application submitted. Admin go review am.<a class=btn href='/profile'>Back to Profile</a></div>")
+ except Exception as e:
+  print("VENDOR APPLY ERROR",repr(e),flush=True)
+  return page(uid,"Become a Vendor","profile",f"<div class=card>❌ Error: {esc(repr(e))}<a class=btn href='/vendor'>Back</a></div>")
 def tx(uid,amt,typ,note):
  try:q("INSERT INTO transactions(user_id,amount,type,note,created_at)VALUES(%s,%s,%s,%s,%s)",(uid,amt,typ,note,now()))
  except Exception as e:print("TX",repr(e),flush=True)

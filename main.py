@@ -1,5 +1,5 @@
-import os,re,math,uuid,time,asyncio,threading,requests,psycopg,hashlib,hmac,json,html,secrets
-from flask import Flask,request,redirect,make_response
+import os,re,math,uuid,time,asyncio,threading,requests,psycopg,hashlib,hmac,json,html,secrets,csv,io,base64
+from flask import Flask,request,redirect,make_response,g,Response
 from telegram import InlineKeyboardButton as B,InlineKeyboardMarkup as M
 from telegram.ext import Application,CommandHandler,CallbackQueryHandler,MessageHandler,filters
 from datetime import datetime,timezone,timedelta
@@ -12,7 +12,7 @@ def env(*n,d=""):
  return d
 TOKEN=env("BOT_TOKEN","TELEGRAM_BOT_TOKEN");DB=env("DATABASE_URL");PAY=env("PAYSTACK_SECRET_KEY","PAYSTACK_SECRET")
 SUPER=env("SUPER_ADMIN_USERNAME","SUPER_ADMIN",d="hardesoy3").replace("@","").lower()
-SITE=env("SITE_URL",d="https://dleoplug.onrender.com").rstrip("/");BOTLINK="https://t.me/dLeoShopBot"
+SITE=env("SITE_URL",d="https://dleoplug.com.ng").rstrip("/");BOTLINK="https://t.me/dLeoShopBot"
 WEB_SECRET=TOKEN or secrets.token_hex(32)  # cookie signing key; BOT_TOKEN keeps existing logins valid
 SIM=env("FIVESIM_API_URL",d="https://5sim.net/v1").rstrip("/")
 if not SIM.endswith("/v1"):SIM+="/v1"
@@ -78,7 +78,7 @@ def init():
  "number_orders":"user_id BIGINT,number_title TEXT,phone TEXT,price BIGINT,status TEXT,external_id TEXT,code TEXT,created_at TEXT",
  "boost_orders":"user_id BIGINT,title TEXT,link TEXT,price BIGINT,qty BIGINT,status TEXT DEFAULT 'pending',external_id TEXT,created_at TEXT,refunded BOOLEAN DEFAULT FALSE",
  "log_products":"category TEXT,title TEXT,price BIGINT,vendor_id BIGINT,status TEXT DEFAULT 'active',description TEXT DEFAULT ''",
- "log_stock":"product_id INT,details TEXT,status TEXT DEFAULT 'available',buyer_id BIGINT,sold_price BIGINT,sold_at TEXT,source TEXT,api_product_id TEXT,api_title TEXT,api_category TEXT,api_cost DOUBLE PRECISION,api_response TEXT,external_id TEXT",
+ "log_stock":"product_id INT,details TEXT,status TEXT DEFAULT 'available',buyer_id BIGINT,sold_price BIGINT,sold_at TEXT,source TEXT,api_product_id TEXT,api_title TEXT,api_category TEXT,api_cost DOUBLE PRECISION,api_response TEXT,external_id TEXT,preview TEXT",
  "vendors":"username TEXT,status TEXT,role TEXT DEFAULT 'vendor',full_name TEXT,whatsapp_number TEXT,calling_number TEXT,bank_name TEXT,account_number TEXT,account_name TEXT",
  "support_map":"user_id BIGINT",
  "payouts":"owner_id BIGINT,role TEXT,order_details TEXT,sale_price BIGINT,percent INT,amount BIGINT,status TEXT,due_at TEXT,bank_details TEXT,created_at TEXT",
@@ -138,7 +138,7 @@ def setting(k):
 def _setting(k):
  r=q("SELECT value FROM settings WHERE key=%s",(k,),1)
  try:return float(r[0]) if r else float(env(k))
- except:return {"FIVESIM_RATE":1600,"FIVESIM_PROFIT":1000,"GLOBERBOOST_RATE":1500,"GLOBERBOOST_PROFIT":1000,"SUJAN_PCT_DEFAULT":30,"SUJAN_RATE":1}.get(k,0)
+ except:return {"FIVESIM_RATE":1600,"FIVESIM_MARKUP":30,"GLOBERBOOST_RATE":1550,"GLOBERBOOST_MARKUP":25,"SUJAN_PCT_DEFAULT":30,"SUJAN_RATE":1,"SUJAN_LOW_NGN":5000,"RESTOCK_SIM_USD":5,"RESTOCK_GLOBE_USD":5,"RESTOCK_SUJAN_NGN":5000}.get(k,0)
 def is_super(u):return bool(u and is_admin(u.id,u.username or ""))
 is_admin=lambda uid,uname="":bool(uname and uid and int(uid)>0 and uname.lower()==SUPER)
 def role(u):
@@ -151,12 +151,13 @@ def super_id():
   c=CACHE.get("super_id")
   if c and c[1] and time.time()-c[0]<300:return c[1]
   r=q("SELECT user_id FROM users WHERE lower(username)=%s AND user_id>0 ORDER BY user_id LIMIT 1",(SUPER,),1);v=r[0] if r else None;CACHE["super_id"]=(time.time(),v);return v
-def send(uid,text,kb=None):
+def send(uid,text,kb=None,parse=None):
  """Send a Telegram message. Returns the message_id (or None). Website-only accounts (id<=0) are skipped."""
  try:
   if not TOKEN or not uid or int(uid)<=0:return None
   d={"chat_id":int(uid),"text":str(text)[:4096]}
   if kb:d["reply_markup"]=kb
+  if parse:d["parse_mode"]=parse
   r=requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",json=d,timeout=15)
   try:return(r.json().get("result")or{}).get("message_id")
   except Exception:return None
@@ -242,7 +243,7 @@ def num_opts(country,product):
  for c,op in prices(country,product):
   if c not in seen:u.append((c,op));seen.add(c)
  picks=u if len(u)<=3 else[u[0],u[len(u)//2],u[-1]]
- return[(f"server {i+1}",math.ceil(c*setting("FIVESIM_RATE")+setting("FIVESIM_PROFIT")))for i,(c,op)in enumerate(picks)],[op for c,op in picks]
+ return[(f"server {i+1}",sim_price(c))for i,(c,op)in enumerate(picks)],[op for c,op in picks]
 def globe(action,**kw):
  if not GLOBEK:warn_missing("GLOBERBOOST_API_KEY");return{"error":"GLOBERBOOST_API_KEY missing"}
  try:
@@ -259,14 +260,16 @@ def plat_of(s):
  for p in PLAT[:-1]:
   if p.lower()in t:return p
  return"Other"
-def bprice(rate,qty):return max(50,math.ceil(rate/1000*qty*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000*qty)) 
+def sim_price(cost):return int(math.ceil(float(cost)*setting("FIVESIM_RATE")*(1+setting("FIVESIM_MARKUP")/100)))  # 5sim: cost($) x rate + markup %
+def bcoef():return setting("GLOBERBOOST_RATE")*(1+setting("GLOBERBOOST_MARKUP")/100)/1000  # GloberBoost: ₦ per unit for $1/1k rate
+def bprice(rate,qty):return max(50,math.ceil(float(rate)*qty*bcoef()))
 # ================= SUJAN LOGS API (auto resell) =================
 SUJ=env("SUJAN_API_URL",d="https://api.sujanlogsmarketplace.com/v1").strip().rstrip("/");SUJK=env("SUJAN_API_KEY")
 SUJ=SUJ.replace("/reseller/v1","/v1").rstrip("/")  # old reseller path -> correct /v1 base
 if not SUJ.endswith("/v1"):SUJ+="/v1"
 SUJK=SUJK.strip().strip('"').strip("'")
 if SUJK.lower().startswith("bearer "):SUJK=SUJK[7:].strip()  # key pasted with "Bearer " in front
-SUJH={"Authorization":f"Bearer {SUJK}","Accept":"application/json","Content-Type":"application/json","User-Agent":"DleoPlug/1.0 (+https://dleoplug.onrender.com)"}
+SUJH={"Authorization":f"Bearer {SUJK}","Accept":"application/json","Content-Type":"application/json","User-Agent":"DleoPlug/1.0 (+https://dleoplug.com.ng)"}
 def _num(v):
  if v is None or isinstance(v,bool):return None
  try:return float(str(v).replace(",","").replace("₦","").replace("NGN","").strip())
@@ -365,9 +368,16 @@ def suj_pcts():
   return o
  return cached("suj_pcts",f,60)
 def suj_low(b):
- if"sujan"in LOW:return
- LOW.add("sujan");sid=super_id()
- if sid:send(sid,f"⚠️ Low Sujan Logs balance: ₦{b:,.2f}\nCustomers still see real stock, but orders your balance cannot cover are blocked (buyer is not charged). Fund your Sujan wallet.")
+ """ONE Telegram alert when Sujan balance first drops below ₦5,000 (state saved in DB, no resend after restart). Resets only after it goes back above."""
+ try:
+  if b is None:return
+  th=setting("SUJAN_LOW_NGN")or 5000;st=sget("SUJAN_LOW_ALERTED","0")
+  if b<th and st!="1":
+   if q("INSERT INTO settings(key,value)VALUES('SUJAN_LOW_ALERTED','1')ON CONFLICT(key)DO UPDATE SET value='1' WHERE settings.value IS DISTINCT FROM '1' RETURNING key",(),1):
+    sid=super_id()
+    if sid:send(sid,f"⚠️ Low Sujan Logs balance: ₦{b:,.2f} (below ₦{th:,.0f})\nOrders your balance cannot cover are blocked (buyer is not charged). Fund your Sujan wallet.\nYou get this alert once; it resets after the balance goes back above ₦{th:,.0f}.")
+  elif b>=th and st=="1":sset("SUJAN_LOW_ALERTED","0")
+ except Exception as e:print("SUJAN LOW",repr(e),flush=True)
 def suj_list():
  ps=suj_products()
  if not ps:return[]
@@ -375,11 +385,62 @@ def suj_list():
  for p in ps:
   x=dict(p);pct=pc.get(p["cat"].lower(),dp);x["pct"]=pct
   x["price"]=int(math.ceil(p["cost"]*rate*(1+pct/100)/10)*10)
-  if b is not None and b<p["cost"]*rate:suj_low(b)  # admin alert only; real stock always shown
   out.append(x)
  return out
 def suj_get(pid):return next((p for p in suj_list()if p["id"]==str(pid)),None)
 def sstock(p):return"Available"if p["stock"]is None else str(p["stock"])
+SECRET_W=("password","passwd","pass","pwd","credential","login","secret","token","otp","2fa","twofa","totp","cookie","recovery","backup","pin","private","seed","key","content","details","email_pass","email","mail","username","user_name")
+def _secret(k):k=str(k).lower();return any(w in k for w in SECRET_W)
+def suj_stock(pid):
+ """Public preview options for one Sujan product (GET /products/{id}/stock). Returns [(account_id,label,preview_text)]. Never returns login details."""
+ def f():
+  if not SUJK:return[]
+  c,d=suj_raw(f"/products/{pid}/stock")
+  if c!=200:print("SUJAN STOCK HTTP",c,str(d)[:300],flush=True);return[]
+  lst=[]
+  for o in((d.get("data")if isinstance(d,dict)else None),d):
+   if isinstance(o,list):lst=o
+   elif isinstance(o,dict):
+    for k in("previews","preview_options","public_previews","options","accounts","items","stocks","stock","available_accounts","available","list","records","data"):
+     if isinstance(o.get(k),list):lst=o[k];break
+   if lst:break
+  out=[]
+  for i,a in enumerate(lst,1):
+   if isinstance(a,(str,int)):out.append((str(a),f"#{a}",""));continue
+   if not isinstance(a,dict):continue
+   st=str(_pick(a,"status","state")or"").lower()
+   if st and st not in("available","active","in_stock","instock","unsold","ready","open"):continue
+   aid=_pick(a,"id","account_id","stock_id","item_id","preview_id","uuid")
+   if aid is None:continue
+   lab=_pick(a,"label","title","name","display_id","code","reference","sku","ref")or f"Account {i}"
+   if isinstance(lab,dict):lab=_pick(lab,"name","title")or f"Account {i}"
+   used={"id","account_id","stock_id","item_id","preview_id","uuid","label","title","name","display_id","code","reference","sku","ref","status","state","product_id","created_at","updated_at","price_minor","currency"}
+   ex=[]
+   for pk in("preview","public_preview","public_data","public","meta","attributes","info"):
+    pv=a.get(pk);used.add(pk)
+    if isinstance(pv,dict):ex+=[f"{str(k).replace('_',' ').title()}: {v}"for k,v in pv.items()if not _secret(k)and v not in(None,"")and not isinstance(v,(dict,list))]
+    elif isinstance(pv,list):ex+=[str(v)for v in pv if isinstance(v,(str,int,float))]
+    elif pv not in(None,""):ex.append(str(pv))
+   for k,v in a.items():
+    if k in used or _secret(k)or v in(None,"")or isinstance(v,(dict,list,bool)):continue
+    ex.append(f"{str(k).replace('_',' ').title()}: {v}")
+   out.append((str(aid)[:80],str(lab)[:120],"\n".join(ex)[:700]))
+  if lst and not out:print("SUJAN STOCK: got",len(lst),"rows but none parsed. First:",str(lst[0])[:200]if not isinstance(lst[0],dict)else list(lst[0].keys())[:20],flush=True)
+  return out
+ return cached(f"suj_stock:{pid}",f,45,stale=True)
+def suj_pick_field():
+ def f():
+  r=q("SELECT value FROM settings WHERE key='SUJAN_PICK_FIELD'",(),1)
+  return(r[0]or"").strip()if r and r[0]and r[0].strip()else"account_ids"
+ return cached("suj_pick_field",f,60)
+def pick_html(action,opts,price):
+ """Stock picker: buyer sees previews, ticks one or many, sees the total, checks out. Login details only after payment."""
+ h=f"<form method=post action='{action}' onsubmit='return pkGo()'><h3>Choose your stock</h3><p class=muted>Tick one or more. You see the preview now. Login details show only after payment.</p><input placeholder='Search stock...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.pick').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(v)?'':'none')\"><div style='display:flex;gap:8px;margin:8px 0'><button type=button class='btn btn2' style='margin:0' onclick='pkAll(1)'>Select All</button><button type=button class='btn btn2' style='margin:0' onclick='pkAll(0)'>Clear</button></div>"
+ for i,t,x in opts:
+  ex=f"<div class=muted style='white-space:pre-wrap;margin-top:4px;font-size:13px'>{esc(x)}</div>"if x else""
+  h+=f"<label class='card pick' style='display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer'><input type=checkbox name=sel value='{esc(i)}' onchange='pkT()' style='width:22px;height:22px;flex:none;margin:2px 0 0;accent-color:#ffd54a'><div style='flex:1;min-width:0;word-break:break-word'><b>{esc(t)}</b>{ex}</div><span style='color:#ffd54a;font-size:12px;flex:none'>● Available</span></label>"
+ h+=f"<div style='position:sticky;bottom:84px;background:#14141b;border:1px solid #2a2a33;border-radius:16px;padding:12px;margin-top:10px;z-index:5'><div style='display:flex;justify-content:space-between;align-items:center'><span class=muted>Selected: <b id=pkn>0</b></span><b>Total: <span id=pkt style='color:#ffd54a'>₦0</span></b></div><button class=btn id=pkb disabled>Checkout</button></div></form><script>var PKP={int(price)};function pkN(){{return document.querySelectorAll('input[name=sel]:checked').length}}function pkT(){{var n=pkN();document.getElementById('pkn').innerText=n;document.getElementById('pkt').innerText='₦'+(n*PKP).toLocaleString();var b=document.getElementById('pkb');b.disabled=!n;b.innerText=n?'Checkout ('+n+')':'Checkout'}}function pkAll(on){{document.querySelectorAll('.pick').forEach(function(e){{if(e.style.display!='none')e.querySelector('input').checked=!!on}});pkT()}}function pkGo(){{var n=pkN();if(!n)return false;if(!confirm('Buy '+n+' for ₦'+(n*PKP).toLocaleString()+'?'))return false;var b=document.getElementById('pkb');setTimeout(function(){{b.disabled=true;b.innerText='Processing...'}},0);return true}}</script>"
+ return h
 def suj_extract(d):
  ks=("credentials","credential","accounts","account","logs","log","login_details","details","login","content")
  def walk(o,dep=0):
@@ -401,8 +462,9 @@ def suj_extract(d):
   if isinstance(v,dict):return"\n".join(f"{k}: {txt(x)}"for k,x in v.items())
   return str(v)
  v=walk(d);return txt(v).strip()if v is not None else""
-def suj_buy(uid,pid,uname=""):
- """Buy one API log. Returns (ok,message,details,product,order_id)."""
+def suj_buy(uid,pid,uname="",sel=None,exact=True):
+ """Buy API log(s). sel = Sujan account ids the buyer picked (website). Returns (ok,message,details,product,order_id)."""
+ sel=[str(x).strip()[:80]for x in(sel or[])if str(x).strip()][:50];n=max(1,len(sel))
  if not SUJK:return False,"❌ Log not available.",None,None,None
  key=f"suj:{uid}"
  if key in LOCKS:return False,"⏳ Please wait, your last order is still processing.",None,None,None
@@ -411,23 +473,29 @@ def suj_buy(uid,pid,uname=""):
   CACHE.pop("suj_bal",None);p=suj_get(pid)
   if not p:return False,"❌ Log not available.",None,None,None
   if p["stock"]==0:return False,"❌ Out of stock.",None,p,None
+  if p["stock"]is not None and p["stock"]<n:return False,f"❌ Only {p['stock']} left. Select fewer.",None,p,None
+  p=dict(p);p["unit"]=p["price"];p["qty"]=n;p["price"]=p["unit"]*n;p["cost"]=p["cost"]*n
+  if n>1:p["title"]=f"{p['title']} x{n}"
   price=p["price"];rate=setting("SUJAN_RATE")or 1;sb=suj_balance()
   if sb is not None and sb<p["cost"]*rate:
-   sid=super_id()
-   if sid:send(sid,f"⚠️ SUJAN BALANCE TOO LOW FOR AN ORDER (buyer not charged)\n{p['cat']} | {p['title']}\nCost: ₦{p['cost']*rate:,.2f} • Your Sujan balance: ₦{sb:,.2f}\nBuyer: @{uname} ({uid})")
+   suj_low(sb)  # one-time low alert only (no message per order)
    return False,"Not available now, try again later",None,p,None
   if not debit(uid,price,"Log "+p["title"]):return False,"❌ Insufficient balance.",None,p,None
   oid=q("INSERT INTO log_stock(product_id,details,status,buyer_id,sold_price,sold_at,source,api_product_id,api_title,api_category,api_cost)VALUES(NULL,'','processing',%s,%s,to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),'sujan',%s,%s,%s,%s)RETURNING id",(uid,price,p["id"],p["title"],p["cat"],p["cost"]),1)[0]
   sid=super_id()
   try:
-   r=requests.post(f"{SUJ}/orders",headers=SUJH,json={"product_id":int(p["id"])if p["id"].isdigit()else p["id"],"quantity":1},timeout=60)
+   body={"product_id":int(p["id"])if p["id"].isdigit()else p["id"],"quantity":n}
+   if sel:body[suj_pick_field()]=[int(x)if x.isdigit()else x for x in sel]  # specific accounts the buyer picked
+   r=requests.post(f"{SUJ}/orders",headers=SUJH,json=body,timeout=60)
+   if sel and not exact and r.status_code in(400,404,409,422):  # bot "next stock": that one just sold -> any available one
+    body.pop(suj_pick_field(),None);r=requests.post(f"{SUJ}/orders",headers=SUJH,json=body,timeout=60)
    try:d=r.json()
    except:d={"raw":r.text[:3000]}
   except Exception as e:
    q("UPDATE log_stock SET status='api_check',api_response=%s WHERE id=%s",(repr(e),oid))
    if sid:send(sid,f"⚠️ SUJAN ORDER NOT CONFIRMED\nOrder ID: Pending (internal {oid})\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid}) paid ₦{price:,}\nThe API did not answer. Check your Sujan order history, then deliver the log or refund the buyer.")
    return False,f"⏳ Your order is being confirmed. If it fails, admin will refund you. Order ID: Pending",None,p,None
-  raw=json.dumps(d,ensure_ascii=False)[:20000];CACHE.pop("suj_products",None);CACHE.pop("suj_bal",None)
+  raw=json.dumps(d,ensure_ascii=False)[:20000];CACHE.pop("suj_products",None);CACHE.pop("suj_bal",None);CACHE.pop(f"suj_stock:{p['id']}",None)
   m=str(_pick(d,"message","error","error_code")or"")if isinstance(d,dict)else""
   bad=r.status_code>=400 or(isinstance(d,dict)and(d.get("success")is False or d.get("status")is False or str(d.get("status","")).lower()in("error","failed","fail")))
   det=""if bad else suj_extract(d)
@@ -446,7 +514,7 @@ def suj_buy(uid,pid,uname=""):
    q("UPDATE log_stock SET status='api_failed',api_response=%s WHERE id=%s",(raw,oid));refund(uid,price,"Refund: log order failed")
    low=any(w in m.lower()for w in("balance","insufficient","fund"))
    if sid:send(sid,f"❌ SUJAN ORDER FAILED (buyer refunded)\nOrder ID: {ext or 'none (internal '+str(oid)+')'}\n{p['cat']} | {p['title']}\nHTTP {r.status_code}: {m[:300]}")
-   if low:LOW.discard("sujan");suj_low(suj_balance()or 0)
+   if low:CACHE.pop("suj_bal",None);suj_low(suj_balance())
    return False,"Not available now, try again later",None,p,None
   if not det:det="Order placed ✅\n"+json.dumps(d.get("data",d)if isinstance(d,dict)else d,ensure_ascii=False,indent=1)[:3500]
   q("UPDATE log_stock SET status='sold',details=%s,api_response=%s,external_id=%s WHERE id=%s",(det,raw,str(ext or""),oid))
@@ -526,31 +594,23 @@ async def poll_boost(ctx,oid):
    if s in("completed","partial"):await ctx.bot.send_message(r[0],f"🚀 Boost Update\nOrder ID: {r[3]}\n{r[1]}\nStatus: {s}");return
   except Exception as e:print("POLL BOOST",repr(e),flush=True)
 def verify(ref):
-    try:
-        r = q("SELECT user_id,amount,status FROM payments WHERE ref=%s", (ref,), 1)
-        if not r or r[2] == "cancelled":
-            return False
-        if r[2] == "success":
-            return True
-        d = requests.get(f"https://api.paystack.co/transaction/verify/{ref}", headers={"Authorization": f"Bearer {PAY}"}, timeout=15).json()
-        if d.get("status") and d["data"]["status"] == "success":
-            amt = d["data"]["amount"] // 100
-            first = not q("SELECT 1 FROM payments WHERE user_id=%s AND status='success'", (r[0],), 1)
-            done = q("UPDATE payments SET status='success',amount=%s WHERE ref=%s AND status='pending' RETURNING user_id", (amt, ref), 1)
-            if not done:
-                return True
-            credit(r[0], amt, "Paystack funding")
-            send(r[0], f"✅ Payment confirmed. ₦{amt:,} added. Balance: ₦{bal(r[0])[0]:,}")
-            if first:
-                u = q("SELECT ref_by,ref_paid FROM users WHERE user_id=%s", (r[0],), 1)
-                if u and u[0] and not u[1]:
-                    credit(u[0], 100, "Referral")
-                    q("UPDATE users SET ref_paid=TRUE WHERE user_id=%s", (r[0],))
-                    send(u[0], "🎁 ₦100 referral bonus credited.")
-            return True
-    except Exception as e:
-        print("PAY", repr(e), flush=True)
-    return False
+ """Check one Paystack payment. Credits the wallet ONCE (atomic status flip). Used by webhook, background checker and Check buttons."""
+ try:
+  r=q("SELECT user_id,amount,status FROM payments WHERE ref=%s",(ref,),1)
+  if not r:return False
+  if r[2]=="success":return True
+  if not PAY:return False
+  d=requests.get(f"https://api.paystack.co/transaction/verify/{quote(str(ref),safe='')}",headers={"Authorization":f"Bearer {PAY}"},timeout=15).json()
+  if d.get("status")and isinstance(d.get("data"),dict)and d["data"].get("status")=="success":
+   amt=int(d["data"].get("amount")or 0)//100
+   done=q("UPDATE payments SET status='success',amount=%s WHERE ref=%s AND status<>'success' RETURNING user_id",(amt,ref),1)
+   if not done:return True  # another check already credited it
+   credit(r[0],amt,"Paystack funding")
+   notify_user(r[0],"💰 Wallet funded",f"💰 Wallet funded ₦{amt:,}. New balance ₦{bal(r[0])[0]:,}","/wallet")
+   ref_bonus(r[0])
+   return True
+ except Exception as e:print("PAY",repr(e),flush=True)
+ return False
 def payout_loop():
  while 1:
   time.sleep(60)
@@ -561,8 +621,10 @@ def payout_loop():
     v=q("SELECT full_name,whatsapp_number,calling_number,bank_name,account_number,account_name,username FROM vendors WHERE user_id=%s",(owner,),1)
     bank=f"Name: {v[0]}\nWhatsApp: {v[1]}\nCalling: {v[2]}\nBank: {v[3]}\nAccount Number: {v[4]}\nAccount Name: {v[5]}\nUsername: @{v[6]}"if v else"No bank details saved"
     q("UPDATE payouts SET status='ready_to_pay',bank_details=%s WHERE id=%s",(bank,pid))
-    send(sid,f"⏰ Vendor 24hrs Finished\nPayout ID: {pid}\n{details}\nSale: ₦{sale:,}\nVendor earning ({pct}%): ₦{amt:,}\n\n{bank}",{"inline_keyboard":[[{"text":"Mark as Paid ✅","callback_data":f"paid:{pid}"}]]})
+    E=html.escape;acc=f"\n\nTap to copy account number: <code>{E(v[4])}</code>"if v and v[4]else""
+    send(sid,f"⏰ Vendor 24hrs Finished • ✅ Payout Ready\nPayout ID: {pid}\n{E(details)}\nSale: ₦{sale:,}\nVendor earning ({pct}%): ₦{amt:,}\n\n{E(bank)}{acc}",{"inline_keyboard":[[{"text":"Mark as Paid ✅","callback_data":f"paid:{pid}"}]]},"HTML")
     send(owner,f"⏰ 24hrs Finished\nPayout ID: {pid}\nYour earning: ₦{amt:,}\nBank details sent to admin.")
+    notify_user(owner,"💸 Payout ready",f"💸 Payout {pid} is ready: ₦{amt:,}. Admin will pay you.","/dashboard/sales",tg=False)
   except Exception as e:print("PAYOUT",repr(e),flush=True)
 def low_loop():
  while 1:
@@ -581,17 +643,20 @@ def low_loop():
     if b<.5 and"globe"not in LOW:LOW.add("globe");send(sid,f"⚠️ Low GloberBoost balance: ${b:.2f}")
     elif b>=.5:LOW.discard("globe")
    CACHE.pop("suj_bal",None);sb=suj_balance();ps=suj_products()
-   if sb is not None and ps:
-    if sb>=min(p["cost"]for p in ps):LOW.discard("sujan")
-    else:suj_low(sb)
+   suj_low(sb)
   except Exception as e:print("LOW",repr(e),flush=True)
 async def start(up,ctx):
- ctx.user_data.clear();u=up.effective_user;ref=int(ctx.args[0])if ctx.args and ctx.args[0].isdigit()and int(ctx.args[0])!=u.id else None;ensure(u,ref)
+ ctx.user_data.clear();u=up.effective_user;a0=ctx.args[0]if ctx.args else""
+ isnew=not q("SELECT 1 FROM users WHERE user_id=%s",(u.id,),1)
+ ref=int(a0)if isnew and re.fullmatch(r"-?\d{1,19}",a0)and int(a0)!=u.id and q("SELECT 1 FROM users WHERE user_id=%s",(int(a0),),1)else None  # no self-referral, new users only
+ ensure(u,ref)
  if flags(u.id)[0]:await up.message.reply_text("🚫 You have been banned.");return
- if ctx.args and ctx.args[0]=="weblogin":
+ if maint_on()and not is_super(u):await up.message.reply_text(maint_text());return
+ if a0=="weblogin":
   try:await up.message.reply_text("🌐 Website Login\n\nTap the button below to log in to the website with this Telegram account. Same wallet, same orders.\nThe link works once and expires in 10 minutes.",reply_markup=M([[B("🌐 Open Website",url=web_code(u.id))]]))
   except Exception as e:print("WEB LOGIN START",repr(e),flush=True)
  await show_home(up.message,u)
+ if isnew:bg(ann_send_one,u.id)
 async def show_countries(m,ctx,page=0,search=""):
  cs=await asyncio.to_thread(countries)
  if search:cs=[c for c in cs if search.lower()in label(c).lower()or search.lower()in c or(search.lower()=="uk"and c=="england")]
@@ -660,11 +725,21 @@ async def cb(up,ctx):
  banned,restricted=flags(u.id)if u.id in UCACHE else(False,False)
  if banned and not is_super(u):await ans(qq,"🚫 Banned",True);return
  if restricted and d.startswith(("buynum:","confirmbuy:","sconfirm:","bconfirm","v_apply")):await ans(qq,f"🚫 Restricted. Time left: {restrict_left(u.id)}",True);return
+ if maint_on()and not is_super(u):
+  await ans(qq,maint_text()[:190],True)
+  try:await qq.edit_message_text(maint_text())
+  except Exception:pass
+  return
  await ans(qq);ensure(u)
  if d in("home","admin","vendor","wallet","boost")or d.startswith(("logs:","numbers:","m_users:","m_vendors:")):ctx.user_data.pop("await",None)
  if d=="home":await show_home(qq,u)
  elif d=="profile":b,s=bal(u.id);await qq.edit_message_text(f"Profile 👤\n\nUSER ID: {u.id}\nUsername: @{u.username}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M(nav(None)))
- elif d=="refer":c=q("SELECT COUNT(*)FROM users WHERE ref_by=%s",(u.id,),1)[0];await qq.edit_message_text(f"Refer & Earn 🎁\n\nhttps://t.me/dLeoShopBot?start={u.id}\n\nReferrals: {c}\nEarn ₦100 when referral first funds.",reply_markup=M(nav(None)))
+ elif d=="refer":
+  c,earn,rows=await asyncio.to_thread(ref_stats,u.id);bl=f"{BOTLINK}?start={u.id}";wl=f"{SITE}/?ref={u.id}"
+  lst="\n".join(f"• @{un or rid} — {'✅ ₦100 earned' if pd else '⏳ waiting first funding'}"for rid,un,pd in rows[:10])
+  lst=("Your referrals:\n"+lst)if lst else"No referrals yet."
+  sh="https://t.me/share/url?url="
+  await qq.edit_message_text(f"Refer & Earn 🎁\n\nEarn ₦100 when someone you invite funds their wallet for the first time.\n\n🤖 Telegram link:\n{bl}\n\n🌐 Website link:\n{wl}\n\nTotal referred: {c}\nTotal referral earning: ₦{earn:,}\n\n{lst}",reply_markup=M([[B("📤 Share Telegram link",url=sh+quote(bl,safe="")+"&text="+quote("Join DLEO PLUG – logs, numbers and boost 🚀",safe=""))],[B("📤 Share Website link",url=sh+quote(wl,safe="")+"&text="+quote("Join DLEO PLUG 🚀",safe=""))]]+nav(None)),disable_web_page_preview=True)
  elif d.startswith("paid:"):
   if not is_super(u):await qq.message.reply_text("Only super admin");return
   pid=int(d.split(":")[1]);r=q("SELECT owner_id,amount,status FROM payouts WHERE id=%s",(pid,),1)
@@ -675,16 +750,20 @@ async def cb(up,ctx):
         await qq.message.reply_text("Only super admin")
         return
     page = int(d.split(":")[1])
-    rows = q("SELECT id,owner_id,role,sale_price,percent,amount,status,due_at FROM payouts WHERE status!='paid'ORDER BY id DESC")
-    per = 8
+    rows = q("SELECT p.id,p.owner_id,p.role,p.sale_price,p.percent,p.amount,p.status,p.due_at,p.order_details,p.created_at,v.full_name,COALESCE(v.username,uu.username),v.bank_name,v.account_number,v.account_name FROM payouts p LEFT JOIN vendors v ON v.user_id=p.owner_id LEFT JOIN users uu ON uu.user_id=p.owner_id WHERE p.status!='paid' ORDER BY p.due_at ASC,p.id")
+    per = 5
     total = max(1, math.ceil(len(rows) / per))
     page = max(0, min(page, total - 1))
     chunk = rows[page * per:(page + 1) * per]
-    lines = [f"Payout ID: {a}\nOwner: {o} ({r})\nSale: ₦{s:,} Earning ({p}%): ₦{amt:,}\nStatus: {st}\nDue: {due}" for a, o, r, s, p, amt, st, due in chunk]
-    kb = [[B(f"Mark Payout {a} Paid ✅", callback_data=f"paid:{a}")] for a, *_ in chunk if _[-2] == "ready_to_pay"]
+    E = html.escape
+    lines = [f"<b>Payout {a}</b> • {E(tleft_txt(due)) if st != 'awaiting_bank' else 'Waiting for bank details'}\nVendor: {E(fn or '-')} (@{E(un or '-')})\nProduct: {E(pay_product(det))}\nSale: ₦{s:,} • Vendor {p}%: ₦{amt:,}\nDate: {E(str(cr or '')[:16].replace('T', ' '))} UTC\nBank: {E(bn or '-')}\nAccount Number: <code>{E(an or '-')}</code>\nAccount Name: {E(anm or '-')}" for a, o, r, s, p, amt, st, due, det, cr, fn, un, bn, an, anm in chunk]
+    kb = [[B(f"Mark Payout {x[0]} Paid ✅", callback_data=f"paid:{x[0]}")] for x in chunk if x[6] == "ready_to_pay" or (x[6] == "countdown" and due_ms(x[7]) <= time.time() * 1000)]
+    kb += [[B("🔄 Refresh countdown", callback_data=f"payouts:{page}")]]
     kb += nav("admin", page, total, "payouts")
-    await qq.edit_message_text("Pending Payouts 💸\n\n" + "\n\n".join(lines or ["No pending payout."]), reply_markup=M(kb))
- elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")],[B("My Logs 🪵",callback_data="my_logs:0"),B("Funding History 💰",callback_data="funding_history:0")]]+nav(None)))
+    try:await qq.edit_message_text("Pending Payouts 💸\nTap an account number to copy it.\n\n" + "\n\n".join(lines or ["No pending payout."]), reply_markup=M(kb), parse_mode="HTML")
+    except Exception as e:
+        if "not modified" not in str(e).lower():raise
+ elif d=="wallet":b,s=bal(u.id);await qq.edit_message_text(f"Wallet💰\n\nUSER ID: {u.id}\nTOTAL SPENT: ₦{s:,}\nTOTAL BALANCE: ₦{b:,}",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")],[B("My Numbers 📞",callback_data="my_numbers"),B("My Boost 🚀",callback_data="my_boosts")],[B("My Logs 🪵",callback_data="my_logs:0"),B("Transaction History 🧾",callback_data="txh:0")]]+nav(None)))
  elif d.startswith("my_logs:"):
   page=int(d.split(":")[1]);rows=q("SELECT COALESCE(NULLIF(s.external_id,''),s.id::text),COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status='sold' ORDER BY s.id DESC",(u.id,))
   per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
@@ -694,15 +773,37 @@ async def cb(up,ctx):
   sid=int(d.split(":")[1]);r=q("SELECT COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.sold_at,s.details,COALESCE(NULLIF(s.external_id,''),s.id::text)FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.id=%s AND s.buyer_id=%s AND s.status='sold'",(sid,u.id),1)
   if not r:await qq.edit_message_text("❌ Log not found.",reply_markup=M(nav("my_logs:0")));return
   await qq.edit_message_text(f"🪵 Log Purchased\n\nOrder ID: {r[5]}\n{r[0] or '-'} | {r[1] or 'Deleted log'}\nPrice: ₦{r[2] or 0:,}\nDate: {(r[3] or 'Not recorded')[:16].replace('T',' ')}\n\nDetails:\n{r[4]}",reply_markup=M(nav("my_logs:0")))
- elif d.startswith("funding_history:"):
-  page=int(d.split(":")[1]);rows=q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST,ref DESC",(u.id,))
-  per=5;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
-  txt="💰 Funding History\n\n"+("\n\n".join([f"Amount: ₦{a or 0:,}\nStatus: {s}\nRef: {ref}\nDate: {(at or 'Not recorded')[:16].replace('T',' ')}"for ref,a,s,at in chunk])or"No funding yet.")
-  await qq.edit_message_text(txt,reply_markup=M(nav("wallet",page,total,"funding_history")))
+ elif d.startswith(("txh:","funding_history:")):
+  page=int(d.split(":")[1]or 0);rows=await asyncio.to_thread(tx_history,u.id,200)
+  per=6;total=max(1,math.ceil(len(rows)/per));page=max(0,min(page,total-1));chunk=rows[page*per:(page+1)*per]
+  txt="🧾 Transaction History\n\n"+("\n\n".join(f"{x['icon']} {x['title']}\n{x['date']} • {x['amt_txt']} • {x['status']}"for x in chunk)or"No transactions yet.")
+  kb=[[B(f"{x['icon']} Open: {x['title'][:30]}",callback_data=x["cb"])]for x in chunk if x.get("cb")]
+  try:await qq.edit_message_text(txt[:4000],reply_markup=M(kb+nav("wallet",page,total,"txh")))
+  except Exception as e:
+   if"not modified"not in str(e).lower():raise
+ elif d.startswith(("txn:","txb:")):
+  E=html.escape;i=int(d.split(":")[1])
+  if d.startswith("txn:"):
+   r=q("SELECT number_title,phone,price,status,code,external_id FROM number_orders WHERE id=%s AND user_id=%s",(i,u.id),1)
+   t=f"📞 <b>{E(r[0])}</b>\n\nNumber: <code>{E(r[1] or '')}</code>\nOTP: <code>{E(r[4] or 'waiting')}</code>\nPrice: ₦{r[2]:,}\nStatus: {E(NUM_ST.get(r[3],str(r[3])))}\n\nTap the number or OTP to copy."if r else"❌ Not found."
+  else:
+   r=q("SELECT title,link,qty,price,status FROM boost_orders WHERE id=%s AND user_id=%s",(i,u.id),1)
+   t=f"🚀 <b>{E(r[0])}</b>\n\nLink: <code>{E(r[1] or '')}</code>\nQuantity: {r[2]:,}\nPrice: ₦{r[3]:,}\nStatus: {E(str(r[4]).title())}\n\nTap the link to copy."if r else"❌ Not found."
+  await qq.edit_message_text(t,reply_markup=M(nav("txh:0")),parse_mode="HTML",disable_web_page_preview=True)
+ elif d.startswith("payv:"):
+  ref=d.split(":",1)[1];r=q("SELECT amount,status FROM payments WHERE ref=%s AND user_id=%s",(ref,u.id),1)
+  if not r:await qq.edit_message_text("❌ Not found.",reply_markup=M(nav("txh:0")));return
+  await qq.edit_message_text(f"💰 Wallet funding ₦{r[0] or 0:,}\nStatus: {PAY_ST.get(r[1],r[1])}",reply_markup=M(([[B("✅ Check Payment",callback_data=f"checkpay:{ref}")],[B("❌ Cancel",callback_data=f"cancelpay:{ref}")]]if r[1]=="pending"else[])+nav("txh:0")))
+ elif d.startswith("cancelpay:"):
+  ref=d.split(":",1)[1];r=q("SELECT amount,status FROM payments WHERE ref=%s AND user_id=%s",(ref,u.id),1)
+  if not r:await qq.edit_message_text("❌ Not found.",reply_markup=M(nav("wallet")));return
+  if await asyncio.to_thread(verify,ref):await qq.edit_message_text(f"✅ Payment was received, so it was not canceled.\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M(nav("wallet")));return
+  q("UPDATE payments SET status='cancelled' WHERE ref=%s AND user_id=%s AND status='pending'",(ref,u.id))
+  await qq.edit_message_text(f"❌ Canceled\nFunding request of ₦{r[0] or 0:,} canceled. You were not charged.",reply_markup=M(nav("wallet")))
  elif d=="add_funds":ctx.user_data["await"]="fund";await qq.edit_message_text("💰 Send amount to fund. Minimum ₦100.",reply_markup=M(nav("wallet")))
  elif d.startswith("checkpay:"):
   if await asyncio.to_thread(verify,d.split(":",1)[1]):await qq.edit_message_text(f"✅ Payment confirmed.\nBalance: ₦{bal(u.id)[0]:,}",reply_markup=M(nav("wallet")))
-  else:await qq.edit_message_text("⏳ Payment not confirmed yet.",reply_markup=M([[B("Check Payment ✅",callback_data=d)]]+nav("wallet")))
+  else:await qq.edit_message_text("⏳ Payment not received yet.\nTransfer the exact amount, then check again.",reply_markup=M([[B("Check Payment ✅",callback_data=d)],[B("❌ Cancel",callback_data="cancelpay:"+d.split(":",1)[1])]]+nav("wallet")))
  elif d.startswith("numbers:"):await show_countries(qq,ctx,int(d.split(":")[1]))
  elif d=="search_country":ctx.user_data["await"]="search_country";await qq.edit_message_text("Search 🔍\nSend country name:",reply_markup=M(nav("numbers:0")))
  elif d.startswith("country:"):
@@ -773,8 +874,8 @@ async def cb(up,ctx):
    await qq.edit_message_text("⏳ Placing boost order...")
    res=await asyncio.to_thread(globe,"add",service=s["id"],link=link,quantity=qty)
    if not isinstance(res,dict)or"order"not in res:
-    refund(u.id,price,"Refund: boost failed");why=res.get("error")if isinstance(res,dict)and res.get("error")else res
-    await qq.edit_message_text(f"❌ Boost failed: {str(why)[:180]}\n₦{price:,} refunded to your wallet.",reply_markup=M(nav("boost")));return
+    refund(u.id,price,"Refund: boost failed");print("BOOST FAILED",str(res)[:300],flush=True)
+    await qq.edit_message_text(f"❌ Boost order could not be placed. Please try again later.\n₦{price:,} refunded to your wallet.",reply_markup=M(nav("boost")));return
    sid=str(res["order"])
    oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at)VALUES(%s,%s,%s,%s,%s,%s,%s)RETURNING id",(u.id,s["name"],link,price,qty,sid,now()),1)[0]
    await qq.edit_message_text(f"✅ Boost Order Placed\n\nOrder ID: {sid}\n{s['name']}\n{link}\nQuantity: {qty:,}\nPrice: ₦{price:,}\nStatus: pending",reply_markup=M([[B("My Boost 🚀",callback_data="my_boosts")]]+nav("boost")))
@@ -819,10 +920,14 @@ async def cb(up,ctx):
   x=await asyncio.to_thread(suj_get,d.split(":",1)[1])
   if not x or x["stock"]==0:await qq.edit_message_text("❌ Log not available or out of stock.",reply_markup=M(nav("logs:0")));return
   ds=(x["desc"][:600]+"\n\n")if x["desc"]else""
-  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {x['cat']}\nTitle: {x['title']}\nPrice: ₦{x['price']:,}\nStock: {sstock(x)}\nYour balance: ₦{bal(u.id)[0]:,}\n\n{ds}⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=f"sconfirm:{x['id']}")],[B("⬅️ Back",callback_data=catcb(x["cat"]))]]))
+  opts=await asyncio.to_thread(suj_stock,x["id"]);cb=f"sconfirm:{x['id']}";nx=""
+  if opts:
+   a=opts[0];nx=f"📋 Next available stock:\n{a[1]}\n{a[2][:500]}\n\n"if a[2]else f"📋 Next available stock: {a[1]}\n\n"
+   if len(f"sconfirm:{x['id']}:{a[0]}".encode())<=64:cb=f"sconfirm:{x['id']}:{a[0]}"
+  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {x['cat']}\nTitle: {x['title']}\nPrice: ₦{x['price']:,}\nStock: {sstock(x)}\nYour balance: ₦{bal(u.id)[0]:,}\n\n{ds}{nx}⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=cb)],[B("⬅️ Back",callback_data=catcb(x["cat"]))]]))
  elif d.startswith("sconfirm:"):
   await qq.edit_message_text("⏳ Processing your order...")
-  ok,m,det,x,oid=await asyncio.to_thread(suj_buy,u.id,d.split(":",1)[1],u.username or"")
+  _p=d.split(":",2);ok,m,det,x,oid=await asyncio.to_thread(suj_buy,u.id,_p[1],u.username or"",[_p[2]]if len(_p)>2 else None,False)
   if ok:
    t=f"✅ Log Purchased\n\nOrder ID: {oid}\n{x['cat']} | {x['title']}\nPrice: ₦{x['price']:,}\n\nDetails:\n{det}"
    if len(t)>4000:
@@ -835,7 +940,8 @@ async def cb(up,ctx):
  elif d.startswith("buylog:"):
   pid=int(d.split(":")[1]);r=q("SELECT p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' WHERE p.id=%s AND p.vendor_id IS NOT NULL GROUP BY p.id",(pid,),1)
   if not r or r[3]<1:await qq.message.reply_text("Log not available");return
-  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {r[0]}\nTitle: {r[1]}\nPrice: ₦{r[2]:,}\nStock left: {r[3]}\nYour balance: ₦{bal(u.id)[0]:,}\n\n⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=f"confirmbuy:{pid}")],[B("⬅️ Back",callback_data=catcb(r[0]))]]))
+  nx=q("SELECT preview FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1",(pid,),1);nx=f"📋 Next available stock:\n{nx[0][:500]}\n\n"if nx and nx[0]else""
+  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {r[0]}\nTitle: {r[1]}\nPrice: ₦{r[2]:,}\nStock left: {r[3]}\nYour balance: ₦{bal(u.id)[0]:,}\n\n{nx}⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=f"confirmbuy:{pid}")],[B("⬅️ Back",callback_data=catcb(r[0]))]]))
  elif d.startswith("confirmbuy:"):
   pid=int(d.split(":")[1]);key=f"log:{u.id}:{pid}"
   if key in LOCKS:await qq.message.reply_text("Please wait");return
@@ -929,7 +1035,9 @@ async def cb(up,ctx):
   await qq.edit_message_text(f"📊 My Stats\n\nSales: {t[0]}\nSale Amount: ₦{t[1]:,}\nEarnings: ₦{t[2]:,}\nPaid: {p[0]} (₦{p[1]:,})\nPending: {pend[0]} (₦{pend[1]:,})\nTitles: {titles}\nBackend: {stock}",reply_markup=M([[B("Sales History 🧾",callback_data="v_earnings")]]+nav("vendor")))
  elif d=="v_earnings":
   rows=q("SELECT id,order_details,sale_price,percent,amount,status,due_at,created_at FROM payouts WHERE owner_id=%s ORDER BY id DESC LIMIT 15",(u.id,))
-  await qq.edit_message_text("🧾 My Sales History\n\n"+"\n\n".join([f"Payout ID: {a}\n{b}\nSale: ₦{c:,}\nEarning ({p}%): ₦{amt:,}\nStatus: {s}\nDate: {cr}\nDue: {due}"for a,b,c,p,amt,s,due,cr in rows]or["No sales yet."]),reply_markup=M(nav("vendor")))
+  try:await qq.edit_message_text("🧾 My Sales History\n\n"+"\n\n".join([f"Payout ID: {a}\n{'✅ Paid'if s=='paid'else tleft_txt(due)}\n{b}\nSale: ₦{c:,}\nEarning ({p}%): ₦{amt:,}\nDate: {str(cr or'')[:16].replace('T',' ')} UTC"for a,b,c,p,amt,s,due,cr in rows]or["No sales yet."]),reply_markup=M([[B("🔄 Refresh countdown",callback_data="v_earnings")]]+nav("vendor")))
+  except Exception as e:
+   if"not modified"not in str(e).lower():raise
  elif d=="support":ctx.user_data.pop("support_tid",None);ctx.user_data["await"]="support";await qq.edit_message_text("Support 🎧\nSend your message:",reply_markup=M(nav(None)))
  elif d.startswith("supt:"):
   try:ctx.user_data["support_tid"]=int(d.split(":")[1])
@@ -968,7 +1076,7 @@ async def cb(up,ctx):
   await qq.edit_message_text(t[:3900],reply_markup=M(nav("admin")))
  elif d=="a_bulk_price":ctx.user_data["await"]="a_bulk_price";await qq.edit_message_text("📝 Bulk Price one per line:\nUsa | WhatsApp | server 1 | 3400\nUk | Signal | server 1 | 1027\nSend 0 clear all.",reply_markup=M(nav("admin")))
  elif d=="a_bulk_bal":ctx.user_data["await"]="a_bulk_bal";await qq.edit_message_text("💰 Bulk Balance:\n123456789 | 5000",reply_markup=M(nav("admin")))
- elif d=="a_rates":ctx.user_data["await"]="a_rates";await qq.edit_message_text(f"💲 Set Rates:\nFIVESIM_RATE {setting('FIVESIM_RATE'):g}\nFIVESIM_PROFIT {setting('FIVESIM_PROFIT'):g}\nGLOBERBOOST_RATE {setting('GLOBERBOOST_RATE'):g}\nGLOBERBOOST_PROFIT {setting('GLOBERBOOST_PROFIT'):g}",reply_markup=M(nav("admin")))
+ elif d=="a_rates":ctx.user_data["await"]="a_rates";await qq.edit_message_text(f"💲 Set Rates (send lines like: FIVESIM_MARKUP 30)\n\n📞 Numbers\nFIVESIM_RATE {setting('FIVESIM_RATE'):g}\nFIVESIM_MARKUP {setting('FIVESIM_MARKUP'):g}\n\n🚀 Boost\nGLOBERBOOST_RATE {setting('GLOBERBOOST_RATE'):g}\nGLOBERBOOST_MARKUP {setting('GLOBERBOOST_MARKUP'):g}\n\nPrice = cost × rate + markup %.",reply_markup=M(nav("admin")))
  elif d=="a_stats":await qq.edit_message_text(f"📊 Stats\nUsers: {q('SELECT COUNT(*)FROM users',one=1)[0]}\nNumbers: {q('SELECT COUNT(*)FROM number_orders',one=1)[0]}\nBoost: {q('SELECT COUNT(*)FROM boost_orders',one=1)[0]}\nLog stock: {q('SELECT COUNT(*)FROM log_stock WHERE status=%s',('available',),1)[0]}",reply_markup=M(nav("admin")))
  elif d=="a_add_log":ctx.user_data["await"]="v_add";await qq.edit_message_text("Send log like this:\n\nCategory | Title | Price Per Log\nBackend Log 1\nBackend Log 2",reply_markup=M(nav("admin")))
  elif d=="a_cats":
@@ -1003,6 +1111,7 @@ async def approve_cmd(up,ctx):
 async def msg(up,ctx):
  u=up.effective_user;ensure(u);text=(up.message.text or up.message.caption or "").strip()
  if flags(u.id)[0]and not is_super(u):await up.message.reply_text("🚫 Banned.");return
+ if maint_on()and not is_super(u):await up.message.reply_text(maint_text());return
  if text.lower()in("hi","hello","hey","cancel","/cancel"):ctx.user_data.pop("await",None)
  if is_super(u)and up.message.reply_to_message:
   support_init();r=q("SELECT user_id,ticket_id FROM support_map WHERE admin_msg_id=%s",(up.message.reply_to_message.message_id,),1)
@@ -1103,12 +1212,12 @@ async def msg(up,ctx):
   if amt<100:await up.message.reply_text("❌ Minimum ₦100.");return
   if not PAY:warn_missing("PAYSTACK_SECRET_KEY");await up.message.reply_text("❌ Wallet funding is not available right now. Please try again later.");return
   ref="DLEO"+uuid.uuid4().hex[:16];q("INSERT INTO payments(ref,user_id,amount,status,created_at)VALUES(%s,%s,%s,'pending',%s)",(ref,u.id,amt,now()))
-  try:r=await asyncio.to_thread(requests.post,"https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{u.id}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":None}},timeout=20);res=r.json()
+  try:r=await asyncio.to_thread(requests.post,"https://api.paystack.co/charge",headers={"Authorization":f"Bearer {PAY}"},json={"email":f"user{u.id}@dleoshop.com","amount":amt*100,"reference":ref,"bank_transfer":{"account_expires_at":(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()}},timeout=20);res=r.json()
   except Exception as e:print("PAYSTACK",repr(e),flush=True);res={"status":False,"message":"Payment service did not answer. Please try again."}
   if not isinstance(res,dict):res={"status":False,"message":"Payment service error. Please try again."}
   d=res.get("data") or {}
   print("PAYSTACK:",res)
-  if res.get("status") and d.get("account_number"):await up.message.reply_text(f"🏦 *Fund ₦{amt:,}*\n\nBank: *{(d.get('bank') or {}).get('name') or d.get('bank_name') or 'Paystack'}*\nAccount Number: `{d['account_number']}`\nAccount Name: *{d.get('account_name','')}*\nAmount: *₦{amt:,}*\n\n⚠️ Transfer exact amount only. This account go expire soon.",parse_mode="Markdown",reply_markup=M([[B("✅ Check Payment",callback_data=f"checkpay:{ref}")]]))
+  if res.get("status") and d.get("account_number"):await up.message.reply_text(f"🏦 *Fund ₦{amt:,}*\n\nBank: *{(d.get('bank') or {}).get('name') or d.get('bank_name') or 'Paystack'}*\nAccount Number: `{d['account_number']}`\nAccount Name: *{d.get('account_name','')}*\nAmount: `{amt}` (₦{amt:,})\n\nTap the account number or amount to copy.\n⚠️ Transfer the exact amount only. This account expires in 30 minutes.",parse_mode="Markdown",reply_markup=M([[B("✅ Check Payment",callback_data=f"checkpay:{ref}")],[B("❌ Cancel",callback_data=f"cancelpay:{ref}")]]))
   else:await up.message.reply_text(f"❌ {res.get('message')}")
   return
  if aw=="bqty":
@@ -1143,9 +1252,9 @@ async def msg(up,ctx):
  if aw=="a_rates"and is_super(u):
   done=0
   for line in text.splitlines():
-   m=re.match(r"(FIVESIM_RATE|FIVESIM_PROFIT|GLOBERBOOST_RATE|GLOBERBOOST_PROFIT)\s*[:=]?\s*([0-9.]+)",line.strip().upper())
+   m=re.match(r"(FIVESIM_RATE|FIVESIM_MARKUP|GLOBERBOOST_RATE|GLOBERBOOST_MARKUP)\s*[:=]?\s*([0-9.]+)",line.strip().upper())
    if m:q("INSERT INTO settings(key,value)VALUES(%s,%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(m.group(1),m.group(2)));done+=1
-  CACHE.clear();await up.message.reply_text(f"✅ {done} rates saved.",reply_markup=M(nav("admin")));return
+  await up.message.reply_text(f"✅ {done} rates saved. New prices are live.",reply_markup=M(nav("admin")));return
  if aw=="a_broadcast"and is_super(u):
   sent=0
   for(uid,)in q("SELECT user_id FROM users"):
@@ -1184,15 +1293,15 @@ def web_login():
  q("UPDATE web_login SET used=TRUE WHERE code=%s",(h,))
  return set_login(r[0],unquote(request.cookies.get("dleo_next","")))
 def esc(x):return html.escape(str(x or ""))
-CSS="*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;margin:0;padding:18px 16px 96px}a{color:inherit;text-decoration:none}.top{display:flex;justify-content:space-between;align-items:center;max-width:760px;margin:auto}.logo{font-size:21px;font-weight:900;letter-spacing:.5px}.logo b{color:#ffd54a}.bal{background:#17171f;border:1px solid #2a2a35;padding:9px 13px;border-radius:999px;font-weight:800;color:#ffd54a}.wrap{max-width:760px;margin:auto}h1{font-size:28px;margin:22px 0 6px}.sub{color:#a7a7b3;margin:0 0 18px}.hero{background:linear-gradient(135deg,#ffd54a,#ff9f1a);color:#171200;border-radius:22px;padding:20px;margin:16px 0}.hero small{font-weight:700;opacity:.75}.hero strong{display:block;font-size:34px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px}.card h3{margin:8px 0;font-size:16px;line-height:1.35}.muted{color:#a7a7b3;font-size:13px}.price{font-size:19px;font-weight:900;color:#ffd54a}.btn{display:block;width:100%;text-align:center;background:#ffd54a;color:#171200;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px}.btn2{background:#22222c;color:#fff}.chip{display:inline-block;padding:9px 14px;margin:0 6px 8px 0;background:#17171f;border:1px solid #2a2a35;border-radius:999px;font-weight:700}.chip.on{background:#ffd54a;color:#171200;border-color:#ffd54a}input,select,textarea{width:100%;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0}label{font-weight:800;font-size:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.list{display:block;background:#14141b;border:1px solid #24242f;border-radius:16px;padding:15px;margin:10px 0}.tag{font-size:11px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#ffd54a}.ok{color:#4ade80}.bad{color:#fb7185}pre{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:14px;border-radius:14px}.nav{position:fixed;left:12px;right:12px;bottom:12px;max-width:760px;margin:auto;background:rgba(20,20,27,.96);border:1px solid #2a2a35;border-radius:22px;display:flex;padding:8px;z-index:9}.nav a{flex:1;text-align:center;color:#a7a7b3;font-size:11px;font-weight:800;padding:7px 2px;border-radius:15px}.nav span{display:block;font-size:20px;line-height:1.1}.nav a.on{background:#ffd54a;color:#171200}@media(max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:10px}.card{padding:13px}}"
+CSS="*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;margin:0;padding:18px 16px 96px}a{color:inherit;text-decoration:none}.top{display:flex;justify-content:space-between;align-items:center;max-width:760px;margin:auto}.logo{font-size:21px;font-weight:900;letter-spacing:.5px}.logo b{color:#ffd54a}.bal{background:#17171f;border:1px solid #2a2a35;padding:9px 13px;border-radius:999px;font-weight:800;color:#ffd54a}.wrap{max-width:760px;margin:auto}h1{font-size:28px;margin:22px 0 6px}.sub{color:#a7a7b3;margin:0 0 18px}.hero{background:linear-gradient(135deg,#ffd54a,#ffd54a);color:#09090d;border-radius:22px;padding:20px;margin:16px 0}.hero small{font-weight:700;opacity:.75}.hero strong{display:block;font-size:34px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px}.card h3{margin:8px 0;font-size:16px;line-height:1.35}.muted{color:#a7a7b3;font-size:13px}.price{font-size:19px;font-weight:900;color:#ffd54a}.btn{display:block;width:100%;text-align:center;background:#ffd54a;color:#09090d;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px}.btn2{background:#22222c;color:#fff}.chip{display:inline-block;padding:9px 14px;margin:0 6px 8px 0;background:#17171f;border:1px solid #2a2a35;border-radius:999px;font-weight:700}.chip.on{background:#ffd54a;color:#09090d;border-color:#ffd54a}input,select,textarea{width:100%;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0}label{font-weight:800;font-size:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.list{display:block;background:#14141b;border:1px solid #24242f;border-radius:16px;padding:15px;margin:10px 0}.tag{font-size:11px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#ffd54a}.ok{color:#ffd54a}.bad{color:#ffffff}pre{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:14px;border-radius:14px}.nav{position:fixed;left:12px;right:12px;bottom:12px;max-width:760px;margin:auto;background:rgba(20,20,27,.96);border:1px solid #2a2a35;border-radius:22px;display:flex;padding:8px;z-index:9}.nav a{flex:1;text-align:center;color:#a7a7b3;font-size:11px;font-weight:800;padding:7px 2px;border-radius:15px}.nav span{display:block;font-size:20px;line-height:1.1}.nav a.on{background:#ffd54a;color:#09090d}@media(max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:10px}.card{padding:13px}}"
 FONT="<link rel=preconnect href='https://fonts.googleapis.com'><link rel=preconnect href='https://fonts.gstatic.com' crossorigin><link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap' rel=stylesheet>"
 LOGO="/static/icon.png.PNG"
-CSS+="body{accent-color:#ffd54a;-webkit-tap-highlight-color:transparent}button,input,select,textarea{font-family:inherit}:focus{outline:none}:focus-visible{outline:2px solid #ffd54a;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#ffd54a}a{color:inherit}summary{color:#a7a7b3}[hidden]{display:none!important}.ghost{background:transparent;color:#fff;border:1px solid #2a2a35}.chip{color:#fff;cursor:pointer;font-size:14px}.chip.on{color:#171200}.cats{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 0 10px;margin:4px 0 6px}.cats::-webkit-scrollbar{display:none}.cats .chip{flex:none;white-space:nowrap;margin:0}.back{margin:14px 0 4px}.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.dbtn{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:104px;padding:16px 14px;background:#14141b;border:1px solid #24242f;border-radius:20px;color:#fff;text-decoration:none}.dbtn .de{font-size:30px;line-height:1}.dbtn b{font-size:15px;color:#fff}.dbtn small{color:#a7a7b3;font-size:12px}.dbtn:active{border-color:#ffd54a}.dbtn i{position:absolute;top:10px;right:10px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ffd54a;color:#171200;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center}.sec{font-size:13px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#a7a7b3;margin:20px 0 4px}.fab{position:fixed;right:16px;bottom:96px;z-index:10;width:58px;height:58px;display:flex;align-items:center;justify-content:center;background:#ffd54a;color:#171200;border-radius:50%;font-size:26px;box-shadow:0 8px 24px rgba(0,0,0,.45);text-decoration:none}.fab i{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#09090d;color:#ffd54a;border:2px solid #ffd54a;font-style:normal;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center}"
+CSS+="body{accent-color:#ffd54a;-webkit-tap-highlight-color:transparent}button,input,select,textarea{font-family:inherit}:focus{outline:none}:focus-visible{outline:2px solid #ffd54a;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#ffd54a}a{color:inherit}summary{color:#a7a7b3}[hidden]{display:none!important}.ghost{background:transparent;color:#fff;border:1px solid #2a2a35}.chip{color:#fff;cursor:pointer;font-size:14px}.chip.on{color:#09090d}.cats{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 0 10px;margin:4px 0 6px}.cats::-webkit-scrollbar{display:none}.cats .chip{flex:none;white-space:nowrap;margin:0}.back{margin:14px 0 4px}.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.dbtn{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:104px;padding:16px 14px;background:#14141b;border:1px solid #24242f;border-radius:20px;color:#fff;text-decoration:none}.dbtn .de{font-size:30px;line-height:1}.dbtn b{font-size:15px;color:#fff}.dbtn small{color:#a7a7b3;font-size:12px}.dbtn:active{border-color:#ffd54a}.dbtn i{position:absolute;top:10px;right:10px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ffd54a;color:#09090d;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center}.sec{font-size:13px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#a7a7b3;margin:20px 0 4px}.fab{position:fixed;right:16px;bottom:96px;z-index:10;width:58px;height:58px;display:flex;align-items:center;justify-content:center;background:#ffd54a;color:#09090d;border-radius:50%;font-size:26px;box-shadow:0 8px 24px rgba(0,0,0,.45);text-decoration:none}.fab i{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#09090d;color:#ffd54a;border:2px solid #ffd54a;font-style:normal;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center}"
 # login card (popup)
-CSS+=".lm{display:none;position:fixed;inset:0;z-index:100;align-items:center;justify-content:center;padding:16px}.lm.open{display:flex}.lmback{position:absolute;inset:0;background:rgba(0,0,0,.78)}.lmcard{position:relative;width:100%;max-width:420px;max-height:92vh;overflow:auto;background:#14141b;border:1px solid #2a2a35;border-radius:22px;padding:22px 18px 18px;color:#fff}.lmx{position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;border:0;background:#22222c;color:#fff;font-size:22px;line-height:1;cursor:pointer}.lmlogo{display:block;width:64px;height:64px;border-radius:50%;object-fit:cover;margin:0 auto 6px;background:#ffd54a}.lmh{text-align:center;margin:4px 0 0;font-size:22px;color:#fff}.lmh b{color:#ffd54a}.lmsub{text-align:center;color:#a7a7b3;margin:4px 0 14px;font-size:14px}.lmerr{background:rgba(251,113,133,.12);color:#fb7185;border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}.lmtabs{display:flex;gap:6px;background:#09090d;border:1px solid #24242f;border-radius:14px;padding:4px;margin-bottom:6px}.lmtabs button{flex:1;border:0;border-radius:11px;padding:10px;background:transparent;color:#a7a7b3;font-weight:800;font-size:14px;cursor:pointer}.lmtabs button.on{background:#ffd54a;color:#171200}.lmor{display:flex;align-items:center;gap:10px;color:#6b6b78;font-size:12px;margin:14px 0 4px}.lmor:before,.lmor:after{content:'';flex:1;height:1px;background:#2a2a35}.lmtg{display:block;text-align:center;background:#22222c;color:#fff;border:1px solid #ffd54a;padding:13px;border-radius:13px;font-weight:900;margin-top:8px;text-decoration:none}.lmnote{color:#a7a7b3;font-size:12px;text-align:center;margin:10px 0 0}"
+CSS+=".lm{display:none;position:fixed;inset:0;z-index:100;align-items:center;justify-content:center;padding:16px}.lm.open{display:flex}.lmback{position:absolute;inset:0;background:rgba(0,0,0,.78)}.lmcard{position:relative;width:100%;max-width:420px;max-height:92vh;overflow:auto;background:#14141b;border:1px solid #2a2a35;border-radius:22px;padding:22px 18px 18px;color:#fff}.lmx{position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;border:0;background:#22222c;color:#fff;font-size:22px;line-height:1;cursor:pointer}.lmlogo{display:block;width:64px;height:64px;border-radius:50%;object-fit:cover;margin:0 auto 6px;background:#ffd54a}.lmh{text-align:center;margin:4px 0 0;font-size:22px;color:#fff}.lmh b{color:#ffd54a}.lmsub{text-align:center;color:#a7a7b3;margin:4px 0 14px;font-size:14px}.lmerr{background:rgba(255,255,255,.12);color:#ffffff;border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}.lmtabs{display:flex;gap:6px;background:#09090d;border:1px solid #24242f;border-radius:14px;padding:4px;margin-bottom:6px}.lmtabs button{flex:1;border:0;border-radius:11px;padding:10px;background:transparent;color:#a7a7b3;font-weight:800;font-size:14px;cursor:pointer}.lmtabs button.on{background:#ffd54a;color:#09090d}.lmor{display:flex;align-items:center;gap:10px;color:#6b6b78;font-size:12px;margin:14px 0 4px}.lmor:before,.lmor:after{content:'';flex:1;height:1px;background:#2a2a35}.lmtg{display:block;text-align:center;background:#22222c;color:#fff;border:1px solid #ffd54a;padding:13px;border-radius:13px;font-weight:900;margin-top:8px;text-decoration:none}.lmnote{color:#a7a7b3;font-size:12px;text-align:center;margin:10px 0 0}"
 # WhatsApp-style support (logo colours only)
-CSS+=".clist{margin-top:8px}.citem{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid #1c1c25;color:#fff;text-decoration:none}.cav{width:50px;height:50px;border-radius:50%;object-fit:cover;flex:none;background:#ffd54a}.cav2{display:flex;align-items:center;justify-content:center;background:#2a2a35;color:#fff;font-weight:900;font-size:20px}.cmid{flex:1;min-width:0}.crow{display:flex;justify-content:space-between;align-items:center;gap:8px}.crow b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}.crow time{color:#a7a7b3;font-size:12px;flex:none}.citem.unread time{color:#ffd54a;font-weight:800}.cprev{color:#a7a7b3;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.cbadge{flex:none;min-width:22px;height:22px;border-radius:11px;background:#ffd54a;color:#171200;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 6px}.cst{display:inline-block;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;padding:2px 8px;border-radius:999px;margin:4px 4px 0 0;background:#22222c;color:#c9c9d3}.cst-open{background:rgba(255,213,74,.14);color:#ffd54a}.cst-closed{background:#22222c;color:#a7a7b3}"
-CSS+=".chatbody{padding:0;margin:0;background:#09090d;overflow:hidden}.chat{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:760px;margin:auto;background:#09090d;position:fixed;top:0;left:0;right:0}.chead{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#14141b;border-bottom:1px solid #24242f;flex:none}.cback{color:#fff;font-size:24px;font-weight:900;padding:4px 8px;text-decoration:none}.chav{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#ffd54a;flex:none}.chav2{display:flex;align-items:center;justify-content:center;background:#2a2a35;color:#fff;font-weight:900}.cname{flex:1;min-width:0}.cname b{display:block;color:#fff;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cname small{display:block;color:#a7a7b3;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cact{background:#22222c;color:#fff;border:1px solid #2a2a35;border-radius:999px;padding:8px 12px;font-weight:800;font-size:12px;cursor:pointer;margin:0;text-decoration:none;display:inline-block}.cacts{display:flex;gap:6px;flex:none}.cacts form{margin:0}.cmsgs{flex:1;overflow-y:auto;padding:12px 10px 16px;-webkit-overflow-scrolling:touch}.cday{text-align:center;margin:12px 0}.cday span{display:inline-block;background:#1c1c25;color:#c9c9d3;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px}.crow2{display:flex;align-items:flex-end;gap:6px;margin:4px 0}.crow2.mine{justify-content:flex-end}.bav{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none;background:#ffd54a}.bav2{display:flex;align-items:center;justify-content:center;background:#2a2a35;color:#fff;font-size:13px;font-weight:900}.bub{max-width:78%;padding:7px 10px 5px;border-radius:16px;font-size:15px;line-height:1.4;box-shadow:0 1px 1px rgba(0,0,0,.3);min-width:0}.mine .bub{border-bottom-right-radius:4px}.theirs .bub{border-bottom-left-radius:4px}.b-adm{background:#ffd54a;color:#171200}.b-usr{background:#22222c;color:#fff}.bname{font-size:12px;font-weight:900;margin-bottom:2px}.b-adm .bname{color:#171200}.b-usr .bname{color:#ffd54a}.btxt{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.bmeta{display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:11px;margin-top:2px}.b-usr .bmeta{color:#a7a7b3}.b-adm .bmeta{color:rgba(23,18,0,.65)}.tick{letter-spacing:-3px;padding-right:3px;font-weight:900}.b-usr .tick{color:#8a8a96}.b-usr .tick.read{color:#ffd54a}.b-adm .tick{color:rgba(23,18,0,.4)}.b-adm .tick.read{color:#171200}.ccomp{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#09090d;border-top:1px solid #1c1c25;flex:none;margin:0}.ccomp textarea{flex:1;margin:0;resize:none;border-radius:22px;padding:11px 16px;min-height:44px;max-height:120px;background:#14141b;color:#fff;border:1px solid #2a2a35;font-size:16px;line-height:1.35}.csend{width:46px;height:46px;border-radius:50%;background:#ffd54a;border:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;padding:0}.cempty{text-align:center;color:#a7a7b3;font-size:14px;margin:30px 12px}"
+CSS+=".clist{margin-top:8px}.citem{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid #1c1c25;color:#fff;text-decoration:none}.cav{width:50px;height:50px;border-radius:50%;object-fit:cover;flex:none;background:#ffd54a}.cav2{display:flex;align-items:center;justify-content:center;background:#2a2a35;color:#fff;font-weight:900;font-size:20px}.cmid{flex:1;min-width:0}.crow{display:flex;justify-content:space-between;align-items:center;gap:8px}.crow b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}.crow time{color:#a7a7b3;font-size:12px;flex:none}.citem.unread time{color:#ffd54a;font-weight:800}.cprev{color:#a7a7b3;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.cbadge{flex:none;min-width:22px;height:22px;border-radius:11px;background:#ffd54a;color:#09090d;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 6px}.cst{display:inline-block;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;padding:2px 8px;border-radius:999px;margin:4px 4px 0 0;background:#22222c;color:#c9c9d3}.cst-open{background:rgba(255,213,74,.14);color:#ffd54a}.cst-closed{background:#22222c;color:#a7a7b3}"
+CSS+=".chatbody{padding:0;margin:0;background:#09090d;overflow:hidden}.chat{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:760px;margin:auto;background:#09090d;position:fixed;top:0;left:0;right:0}.chead{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#14141b;border-bottom:1px solid #24242f;flex:none}.cback{color:#fff;font-size:24px;font-weight:900;padding:4px 8px;text-decoration:none}.chav{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#ffd54a;flex:none}.chav2{display:flex;align-items:center;justify-content:center;background:#2a2a35;color:#fff;font-weight:900}.cname{flex:1;min-width:0}.cname b{display:block;color:#fff;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cname small{display:block;color:#a7a7b3;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cact{background:#22222c;color:#fff;border:1px solid #2a2a35;border-radius:999px;padding:8px 12px;font-weight:800;font-size:12px;cursor:pointer;margin:0;text-decoration:none;display:inline-block}.cacts{display:flex;gap:6px;flex:none}.cacts form{margin:0}.cmsgs{flex:1;overflow-y:auto;padding:12px 10px 16px;-webkit-overflow-scrolling:touch}.cday{text-align:center;margin:12px 0}.cday span{display:inline-block;background:#1c1c25;color:#c9c9d3;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px}.crow2{display:flex;align-items:flex-end;gap:6px;margin:4px 0}.crow2.mine{justify-content:flex-end}.bav{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none;background:#ffd54a}.bav2{display:flex;align-items:center;justify-content:center;background:#2a2a35;color:#fff;font-size:13px;font-weight:900}.bub{max-width:78%;padding:7px 10px 5px;border-radius:16px;font-size:15px;line-height:1.4;box-shadow:0 1px 1px rgba(0,0,0,.3);min-width:0}.mine .bub{border-bottom-right-radius:4px}.theirs .bub{border-bottom-left-radius:4px}.b-adm{background:#ffd54a;color:#09090d}.b-usr{background:#22222c;color:#fff}.bname{font-size:12px;font-weight:900;margin-bottom:2px}.b-adm .bname{color:#09090d}.b-usr .bname{color:#ffd54a}.btxt{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.bmeta{display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:11px;margin-top:2px}.b-usr .bmeta{color:#a7a7b3}.b-adm .bmeta{color:rgba(9,9,13,.65)}.tick{letter-spacing:-3px;padding-right:3px;font-weight:900}.b-usr .tick{color:#8a8a96}.b-usr .tick.read{color:#ffd54a}.b-adm .tick{color:rgba(9,9,13,.4)}.b-adm .tick.read{color:#09090d}.ccomp{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#09090d;border-top:1px solid #1c1c25;flex:none;margin:0}.ccomp textarea{flex:1;margin:0;resize:none;border-radius:22px;padding:11px 16px;min-height:44px;max-height:120px;background:#14141b;color:#fff;border:1px solid #2a2a35;font-size:16px;line-height:1.35}.csend{width:46px;height:46px;border-radius:50%;background:#ffd54a;border:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;padding:0}.cempty{text-align:center;color:#a7a7b3;font-size:14px;margin:30px 12px}"
 LOGIN_MODAL="""<div id=loginmodal class=lm><div class=lmback onclick='closeLogin()'></div><div class=lmcard role=dialog aria-modal=true aria-label='Log in'><button type=button class=lmx onclick='closeLogin()' aria-label=Close>&times;</button><img class=lmlogo src='/static/icon.png.PNG' alt='DLEO PLUG'><h2 class=lmh>DLEO <b>PLUG</b></h2><p class=lmsub>Log in to continue. You'll come right back here.</p><div class=lmerr id=lmerr hidden></div><div class=lmtabs><button type=button id=tab-login class=on onclick="lmTab('login')">Log In</button><button type=button id=tab-register onclick="lmTab('register')">Create Account</button></div><form id=lm-login method=post action='/email-login'><input type=hidden name=next class=lmnext value='/'><label>Email</label><input type=email name=email required autocomplete=email><label>Password</label><input type=password name=password required autocomplete=current-password><button class=btn>Log In</button></form><form id=lm-register method=post action='/register' hidden><input type=hidden name=next class=lmnext value='/'><label>Username</label><input name=username required autocomplete=username maxlength=32><label>Email</label><input type=email name=email required autocomplete=email><label>Password</label><input type=password name=password required minlength=6 autocomplete=new-password><button class=btn>Create Account</button></form><div class=lmor><span>or</span></div><a class=lmtg href='https://t.me/dLeoShopBot?start=weblogin' target=_blank rel=noopener onclick='lmTg()'>✈️ Continue with Telegram</a><p class=lmnote>The bot opens and sends you a 🌐 Open Website button. Tap it to log in with the same Telegram account and wallet.</p></div></div>"""
 AUTH_JS="""<script>
 var LM_NEXT='/';
@@ -1203,7 +1312,7 @@ function openLogin(next,err,tab){LM_NEXT=next||lmClean();document.querySelectorA
 function closeLogin(){document.getElementById('loginmodal').classList.remove('open');document.body.style.overflow='';if(/[?&]login=1/.test(location.search))history.replaceState(null,'',lmClean())}
 function lmTg(){document.cookie='dleo_next='+encodeURIComponent(LM_NEXT)+';path=/;max-age=1800;samesite=lax'}
 (function(){
-var AUTH=['/wallet','/profile','/my-logs','/my-numbers','/my-boosts','/vendor','/dashboard','/become-vendor','/support','/admin'];
+var AUTH=['/wallet','/profile','/my-logs','/my-numbers','/my-boosts','/vendor','/dashboard','/become-vendor','/support','/admin','/inbox','/refer'];
 function needs(p){return AUTH.some(function(a){return p==a||p.indexOf(a+'/')==0})}
 document.addEventListener('click',function(e){var a=e.target.closest?e.target.closest('a[href]'):null;if(!a||a.closest('#loginmodal'))return;var u;try{u=new URL(a.href,location.href)}catch(x){return}if(u.origin!=location.origin||!needs(u.pathname))return;e.preventDefault();e.stopPropagation();openLogin(u.pathname+u.search)},true);
 document.addEventListener('submit',function(e){var f=e.target;if(f.closest('#loginmodal'))return;if((f.getAttribute('method')||'get').toLowerCase()=='post'){e.preventDefault();e.stopPropagation();openLogin(lmClean())}},true);
@@ -1238,7 +1347,9 @@ def page(uid,title,active,body):
  support=""if active=="support"else fab_html(uid)
  pill=f"<a class=bal href='/wallet'>₦{b:,}</a>"if uid else"<a class=bal href='/?login=1' onclick='openLogin();return false'>Log In</a>"
  modal=""if uid else LOGIN_MODAL+AUTH_JS
- return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>{FONT}<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/static/icon.png.PNG'><meta name='mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-title' content='dLeo Plug'><meta name='theme-color' content='#09090d'><title>{title} | DLEO PLUG</title><style>{css}</style></head><body><div class=top><a class=logo href='/'>DLEO <b>PLUG</b></a>{pill}</div><main class=wrap>{body}</main>{support}<nav class=nav>{nav}</nav>{modal}</body></html>"
+ n=inbox_unread(uid)if uid else 0
+ bell=f"<a class=bell href='/inbox' aria-label=Notifications>🔔{f'<i>{n if n<100 else chr(57)+chr(57)+chr(43)}</i>'if n else''}</a>"if uid else""
+ return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>{FONT}<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/static/icon.png.PNG'><meta name='mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-title' content='DLEO PLUG'><meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'><meta name='theme-color' content='#09090d'><title>{title} | DLEO PLUG</title><style>{css}</style></head><body><div class=top><a class=logo href='/'>DLEO <b>PLUG</b></a><div style='display:flex;gap:8px;align-items:center'>{bell}{pill}</div></div><main class=wrap>{body}</main>{support}<nav class=nav>{nav}</nav>{modal}{ann_html()}{pwa_html()}</body></html>"
 def pw_hash(p,salt=None):
  salt=salt or secrets.token_hex(16);return salt+"$"+hashlib.pbkdf2_hmac("sha256",p.encode(),bytes.fromhex(salt),200000).hex()
 def set_login(uid,nxt="/"):
@@ -1255,7 +1366,10 @@ def web_register():
  if not uname or len(uname)>32 or "@"not in email or len(p)<6:return login_back("invalid","register")
  if uname.lower()==SUPER or uname.lower().startswith("guest_") or q("SELECT 1 FROM users WHERE lower(username)=lower(%s)",(uname,),1):return login_back("taken","register")
  if q("SELECT 1 FROM users WHERE lower(email)=%s",(email,),1):return login_back("email","login")
- uid=-secrets.randbelow(900000000)-100000000;q("INSERT INTO users(user_id,username,email,password_hash)VALUES(%s,%s,%s,%s)",(uid,uname,email,pw_hash(p)));return set_login(uid,request.form.get("next","/"))
+ uid=-secrets.randbelow(900000000)-100000000;rc=request.cookies.get("dleo_ref","");refid=int(rc)if re.fullmatch(r"-?\d{1,19}",rc)else None
+ if refid==uid or(refid and not q("SELECT 1 FROM users WHERE user_id=%s",(refid,),1)):refid=None  # website referral link: saved once, no self-referral
+ q("INSERT INTO users(user_id,username,email,password_hash,ref_by)VALUES(%s,%s,%s,%s,%s)",(uid,uname,email,pw_hash(p),refid))
+ resp=set_login(uid,request.form.get("next","/"));resp.delete_cookie("dleo_ref");return resp
 @web.route("/set-email",methods=["POST"])
 def web_set_email():
  uid=web_uid()
@@ -1271,9 +1385,9 @@ def home_page():
  rows=q("SELECT p.id,p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>''AND s.details<>'None'WHERE COALESCE(p.status,'active')='active'AND COALESCE(cs.status,'active')='active'AND p.vendor_id IS NOT NULL GROUP BY p.id,p.category,p.title,p.price ORDER BY p.category,p.title")or[]
  items=[(f"/product/{r[0]}",r[1],r[2],r[3],r[4],r[4]>0)for r in rows]
  items+=[(f"/sproduct/{x['id']}",x["cat"],x["title"],x["price"],sstock(x),x["stock"]!=0)for x in suj_list()]
- cats=sorted(set(r[1]for r in items if r[1]),key=lambda c:str(c).lower());shown=[r for r in items if not cat or r[1]==cat]
- hero=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#171200;color:#ffd54a' href='/wallet'>Add Funds</a></section>"if uid else"<section class=hero><small>Welcome to DLEO PLUG</small><strong style='font-size:26px'>Logs • Numbers • Boost</strong><span>Browse freely. Log in when you are ready to buy.</span><a class=btn style='background:#171200;color:#ffd54a' href='/?login=1' onclick='openLogin();return false'>Log In / Create Account</a></section>"
- h=hero+f"<h1>Buy Logs</h1><p class=sub>Instant delivery. Real stock, updated live.</p><input id=q placeholder='Search logs...' oninput=\"document.querySelectorAll('.item').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(this.value.toLowerCase())?'':'none')\"><div class=cats><button type=button class='chip{' on'if not cat else''}' onclick=\"filterCat(this,'')\">All</button>"
+ cats=sorted(set(r[1]for r in items if r[1]),key=lambda c:str(c).lower());shown=sorted([r for r in items if not cat or r[1]==cat],key=lambda r:not r[5])  # in stock on top, out of stock last
+ hero=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span><a class=btn style='background:#09090d;color:#ffd54a' href='/wallet'>Add Funds</a></section>"if uid else"<section class=hero><small>Welcome to DLEO PLUG</small><strong style='font-size:26px'>Logs • Numbers • Boost</strong><span>Browse freely. Log in when you are ready to buy.</span><a class=btn style='background:#09090d;color:#ffd54a' href='/?login=1' onclick='openLogin();return false'>Log In / Create Account</a></section>"
+ h=bc_banner()+INSTALL_BAR+hero+f"<h1>Buy Logs</h1><p class=sub>Instant delivery. Real stock, updated live.</p><input id=q placeholder='Search logs...' oninput=\"document.querySelectorAll('.item').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(this.value.toLowerCase())?'':'none')\"><div class=cats><button type=button class='chip{' on'if not cat else''}' onclick=\"filterCat(this,'')\">All</button>"
  for c in cats:h+=f"<button type=button class='chip{' on'if c==cat else''}' data-cat='{esc(c)}' onclick='filterCat(this,this.dataset.cat)'>{esc(c)}</button>"
  h+="</div><div class=grid>"
  for link,c,t,pr,stk,ok in shown:
@@ -1289,6 +1403,9 @@ def product(pid):
   s=q("SELECT COUNT(*)FROM log_stock WHERE product_id=%s AND status='available'",(pid,),1)[0]
   d=esc(r[3]or"No description yet.").replace(chr(10),"<br>")
   b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button class=btn>Buy Now</button></form>"if s else"<button class='btn btn2' disabled>Out of Stock</button>"
+  if s:
+   sv=q("SELECT id,preview FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 300",(pid,))or[]
+   if sv:b=pick_html(f"/buy/{pid}",[(i,f"Stock #{n}",pv or"")for n,(i,pv) in enumerate(sv,1)],r[2])
   return page(web_uid(),r[1],"home",f"<p><a href='/'>← Back to Shop</a></p><div class=card><span class=tag>{esc(r[0])}</span><h1>{esc(r[1])}</h1><div class=price>₦{r[2]:,}</div><p class=muted>Stock available: {s}</p><h3>Description</h3><p style='line-height:1.7'>{d}</p>{b}</div>")
 @web.route("/sproduct/<pid>")
 def web_sproduct(pid):
@@ -1297,14 +1414,16 @@ def web_sproduct(pid):
  if not x:return page(uid,"Not found","home","<div class=card>❌ Product not found.<a class=btn href='/'>Back to Shop</a></div>")
  d=esc(x["desc"]or"No description yet.").replace(chr(10),"<br>")
  b=f"<form method=post action='/sbuy/{esc(x['id'])}' onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('button').innerText='Processing...';return confirm('Buy for ₦{x['price']:,}?')\"><button class=btn>Buy Now</button></form>"if x["stock"]!=0 else"<button class='btn btn2' disabled>Out of Stock</button>"
- return page(uid,x["title"],"home",f"<p><a href='/'>← Back to Shop</a></p><div class=card><span class=tag>{esc(x['cat'])}</span><h1>{esc(x['title'])}</h1><div class=price>₦{x['price']:,}</div><p class=muted>Stock available: {esc(sstock(x))}</p><h3>Description</h3><p style='line-height:1.7'>{d}</p>{b}</div>")
+ opts=suj_stock(x["id"])if x["stock"]!=0 else[]
+ if opts:b=pick_html(f"/sbuy/{esc(x['id'])}",opts,x["price"])
+ return page(uid,x["title"],"home",f"<p><a href='/'>← Back to Shop</a></p><div class=card><span class=tag>{esc(x['cat'])}</span><h1>{esc(x['title'])}</h1><div class=price>₦{x['price']:,} <small class=muted style='font-size:13px'>each</small></div><p class=muted>Stock available: {esc(sstock(x))}</p><h3>Description</h3><p style='line-height:1.7'>{d}</p>{b}</div>")
 @web.route("/sbuy/<pid>",methods=["POST"])
 def web_sbuy(pid):
  uid=web_uid()
  if not uid:return need_login()
  if flags(uid)[0]:return page(uid,"Blocked","home","<div class=card>🚫 Your account is banned.</div>")
  me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
- ok,m,det,x,oid=suj_buy(uid,pid,uname)
+ ok,m,det,x,oid=suj_buy(uid,pid,uname,request.form.getlist("sel"))
  if not ok:return page(uid,"Order","home",f"<div class=card>{esc(m)}<a class=btn href='/wallet'>Wallet</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
  return page(uid,"Log Purchased","home",f"<div style='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px'><div class=card style='width:100%;max-width:520px;max-height:88vh;overflow:auto'><div class=tag>✅ Purchased • Order {oid}</div><h1 style='font-size:24px'>{esc(x['cat'])}</h1><p class=muted>{esc(x['title'])}</p><p class=price>₦{x['price']:,}</p><label>Backend Details</label><textarea id=backend readonly rows=8>{esc(det)}</textarea><button class=btn onclick=\"navigator.clipboard.writeText(document.getElementById('backend').value);this.textContent='Copied ✅'\">📋 Copy All</button><a class='btn btn2' href='/my-logs'>My Logs</a><a class='btn btn2' href='/'>Close</a></div></div>")
 @web.route("/buy/<int:pid>",methods=["POST"])
@@ -1313,25 +1432,38 @@ def web_buy(pid):
  if not uid:return need_login()
  r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
  if not r or not r[3]or r[4]!="active"or r[5]!="active":return page(uid,"Order","home","<div class=card>❌ Log not available.<a class=btn href='/'>Back to Shop</a></div>")
- if bal(uid)[0]<r[2]:return page(uid,"Order","home","<div class=card>❌ Insufficient balance.<a class=btn href='/wallet'>Add Funds</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
- stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(uid,pid,pid),1)
- if not stock:return page(uid,"Order","home","<div class=card>❌ Out of stock.<a class=btn href='/'>Back to Shop</a></div>")
- if not debit(uid,r[2],"Log "+str(r[1])):
-  q("UPDATE log_stock SET status='available',buyer_id=NULL,sold_at=NULL,sold_price=NULL WHERE id=%s",(stock[0],));return page(uid,"Order","home","<div class=card>❌ Insufficient balance.<a class=btn href='/wallet'>Add Funds</a></div>")
- me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
- owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
- if owner and owner[0]and owner[0].lower()==SUPER:
-  send(r[3],f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{uname} ({uid}) [Website]")
- else:
-  v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=80;amt=int(r[2]*pct/100)
-  details=f"Log: {r[0]} | {r[1]}\nBuyer: @{uname} ({uid})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
-  pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
-  name="Vendor";extra=""
-  txt=f"🪵 {name} Log Sale\n\nPayout ID: {pid2}\n{details}\nSale Price: ₦{r[2]:,}\n{name} Earning ({pct}%): ₦{amt:,}{extra}\n⏰ 24hrs countdown started."
-  send(r[3],txt)
-  sup=q("SELECT user_id FROM users WHERE lower(username)=%s AND user_id>0 LIMIT 1",(SUPER,),1)
-  if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
- return page(uid,"Log Purchased","home",f"<div style='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px'><div class=card style='width:100%;max-width:520px;max-height:88vh;overflow:auto'><div class=tag>✅ Purchased</div><h1 style='font-size:24px'>{html.escape(r[0])}</h1><p class=muted>{html.escape(r[1])}</p><p class=price>₦{r[2]:,}</p><label>Backend Details</label><textarea id=backend readonly rows=8>{html.escape(stock[1])}</textarea><button class=btn onclick=\"navigator.clipboard.writeText(document.getElementById('backend').value);this.textContent='Copied ✅'\">📋 Copy All</button><a class='btn btn2' href='/'>Close</a></div></div>")
+ sels=[int(x)for x in request.form.getlist("sel")if str(x).isdigit()][:100]or[None]
+ if bal(uid)[0]<r[2]*len(sels):return page(uid,"Order","home","<div class=card>❌ Insufficient balance.<a class=btn href='/wallet'>Add Funds</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
+ key=f"log:{uid}:{pid}"
+ if key in LOCKS:return page(uid,"Order","home","<div class=card>⏳ Please wait, your last order is still processing.<a class=btn href='/my-logs'>My Logs</a></div>")
+ LOCKS.add(key)
+ try:
+  me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
+  owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1);got=[];miss=0
+  for sel in sels:
+   if sel:stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=%s AND product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' RETURNING id,details",(uid,pid,sel,pid),1)
+   else:stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(uid,pid,pid),1)
+   if not stock:miss+=1;continue
+   if not debit(uid,r[2],"Log "+str(r[1])):
+    q("UPDATE log_stock SET status='available',buyer_id=NULL,sold_at=NULL,sold_price=NULL WHERE id=%s",(stock[0],));break
+   got.append(stock)
+   if owner and owner[0]and owner[0].lower()==SUPER:
+    send(r[3],f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{uname} ({uid}) [Website]")
+   else:
+    v=q("SELECT role,username FROM vendors WHERE user_id=%s",(r[3],),1);rl=v[0]if v and v[0]else"vendor";pct=80;amt=int(r[2]*pct/100)
+    details=f"Log: {r[0]} | {r[1]}\nBuyer: @{uname} ({uid})";due=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
+    pid2=q("INSERT INTO payouts(owner_id,role,order_details,sale_price,percent,amount,status,due_at,created_at)VALUES(%s,%s,%s,%s,%s,%s,'countdown',%s,%s)RETURNING id",(r[3],rl,details,r[2],pct,amt,due,now()),1)[0]
+    name="Vendor";extra=""
+    txt=f"🪵 {name} Log Sale\n\nPayout ID: {pid2}\n{details}\nSale Price: ₦{r[2]:,}\n{name} Earning ({pct}%): ₦{amt:,}{extra}\n⏰ 24hrs countdown started."
+    send(r[3],txt)
+    sup=q("SELECT user_id FROM users WHERE lower(username)=%s AND user_id>0 LIMIT 1",(SUPER,),1)
+    if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
+ finally:LOCKS.discard(key)
+ if not got:
+  m="❌ That stock was just bought by someone else. Please pick another."if sels!=[None]else"❌ Out of stock."
+  return page(uid,"Order","home",f"<div class=card>{m}<a class=btn href='/product/{pid}'>Back to Log</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
+ allx="\n\n".join(x[1]for x in got);note=f"<p class=muted>{miss} selected stock was just sold to someone else, so you were not charged for it.</p>"if miss else""
+ return page(uid,"Log Purchased","home",f"<div style='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px'><div class=card style='width:100%;max-width:520px;max-height:88vh;overflow:auto'><div class=tag>✅ Purchased{(' • '+str(len(got))+' logs')if len(got)>1 else''}</div><h1 style='font-size:24px'>{html.escape(r[0])}</h1><p class=muted>{html.escape(r[1])}</p><p class=price>₦{r[2]*len(got):,}</p>{note}<label>Backend Details</label><textarea id=backend readonly rows=8>{html.escape(allx)}</textarea><button class=btn onclick=\"navigator.clipboard.writeText(document.getElementById('backend').value);this.textContent='Copied ✅'\">📋 Copy All</button><a class='btn btn2' href='/my-logs'>My Logs</a><a class='btn btn2' href='/'>Close</a></div></div>")
 def web_poll_num(oid):
  codes=[]
  for _ in range(120):
@@ -1459,7 +1591,7 @@ def web_boost_service(sid):
  uid=web_uid()
  x=next((s for s in services()if s["id"]==sid),None)
  if not x:return page(uid,"Boost","boost","<div class=card>❌ Service not found.<a class=btn href='/boost'>Back</a></div>")
- coef=x["rate"]/1000*setting("GLOBERBOOST_RATE")+setting("GLOBERBOOST_PROFIT")/1000
+ coef=x["rate"]*bcoef()
  h=f"<h1>{esc(plat_of(x))} Boost</h1><div class=card><span class=tag>{esc(x['cat'])}</span><h3>{esc(x['name'])}</h3><div class=price>₦{bprice(x['rate'],1000):,} / 1,000</div><p class=muted>Min {x['min']:,} • Max {x['max']:,}{(' • Balance ₦'+format(bal(uid)[0],','))if uid else''}</p><form method=post action='/boost/buy'><input type=hidden name=sid value='{esc(sid)}'><label>Quantity</label><input id=qty name=qty type=number required min='{x['min']}' max='{x['max']}' value='{x['min']}' oninput=\"document.getElementById('amt').innerText='₦'+Math.max(50,Math.ceil({coef}*this.value)).toLocaleString()\"><label>Link / Username</label><input name=link required placeholder='Paste link or username'><div class=row><span class=muted>Total</span><span class=price id=amt>₦{bprice(x['rate'],x['min']):,}</span></div><button class=btn onclick=\"return confirm('Place this boost order?')\">Place Order</button></form></div>"
  return page(uid,"Boost","boost",h)
 @web.route("/boost/buy",methods=["POST"])
@@ -1481,8 +1613,8 @@ def web_boost_buy():
   if not debit(uid,price,"Boost "+x["name"]):return page(uid,"Boost","boost","<div class=card>❌ Insufficient balance.<a class=btn href='/wallet'>Add Funds</a></div>")
   res=globe("add",service=x["id"],link=link,quantity=qty)
   if not isinstance(res,dict)or"order"not in res:
-   refund(uid,price,"Refund: boost failed");why=res.get("error")if isinstance(res,dict)and res.get("error")else res
-   return page(uid,"Boost","boost",f"<div class=card>❌ Boost failed: {esc(str(why)[:180])}<br>₦{price:,} refunded to your wallet.<a class=btn href='/boost'>Back</a></div>")
+   refund(uid,price,"Refund: boost failed");print("WEB BOOST FAILED",str(res)[:300],flush=True)
+   return page(uid,"Boost","boost",f"<div class=card>❌ Boost order could not be placed. Please try again later.<br>₦{price:,} refunded to your wallet.<a class=btn href='/boost'>Back</a></div>")
  finally:LOCKS.discard(key)
  oid_ext=str(res["order"])
  oid=q("INSERT INTO boost_orders(user_id,title,link,price,qty,external_id,created_at)VALUES(%s,%s,%s,%s,%s,%s,%s)RETURNING id",(uid,x["name"],link,price,qty,oid_ext,now()),1)[0]
@@ -1504,16 +1636,9 @@ def web_my_boosts():
 def web_wallet():
  uid=web_uid()
  if not uid:return need_login()
- b,s=bal(uid);pays=q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST,ref DESC LIMIT 15",(uid,))or[];txs=q("SELECT amount,note,created_at FROM transactions WHERE user_id=%s ORDER BY id DESC LIMIT 15",(uid,))or[]
- h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span></section><div class=card><h3>Add Funds</h3><p class=muted>Minimum ₦100. You go get Paystack bank account for exact amount.</p><form method=post action='/wallet/fund'><label>Amount</label><input name=amount type=number min=100 required placeholder='1000'><button class=btn>Generate Account</button></form></div><div class=grid style='margin-top:12px'><a class=card href='/my-numbers'><span class=tag>Orders</span><h3>My Numbers</h3></a><a class=card href='/my-boosts'><span class=tag>Orders</span><h3>My Boost</h3></a><a class=card href='/my-logs'><span class=tag>Orders</span><h3>My Logs</h3></a><a class=card href='/profile'><span class=tag>Account</span><h3>Profile</h3></a></div><h1>Funding History</h1>"
- if not pays:h+="<div class=card>No funding yet.</div>"
- for ref,amt,status,created in pays:
-  check=f"<a class='btn btn2' href='/wallet/check/{esc(ref)}'>Check Payment</a>"if status!="success"else""
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><div class=price>₦{(amt or 0):,}</div><p class=muted>{esc(ref)} • {esc(str(created or'')[:16])}</p>{check}</div>"
- h+="<h1>Transactions</h1>"
- if not txs:h+="<div class=card>No transactions yet.</div>"
- for amt,note,created in txs:
-  h+=f"<div class=list><div class=row><b>{esc(note)}</b><span class='{'ok'if amt>0 else'bad'}'>{'₦'+format(amt,',')if amt>0 else'-₦'+format(abs(amt),',')}</span></div><div class=muted>{esc(str(created or'')[:16])}</div></div>"
+ b,s=bal(uid)
+ h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span></section><div class=card><h3>Add Funds</h3><p class=muted>Minimum ₦100. You get a bank account for the exact amount. Your wallet is credited automatically once the transfer lands, even if you close the app.</p><form method=post action='/wallet/fund' onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('button').innerText='Generating...'\"><label>Amount</label><input name=amount type=number min=100 required placeholder='1000'><button class=btn>Generate Account</button></form></div><div class=grid style='margin-top:12px'><a class=card href='/my-numbers'><span class=tag>Orders</span><h3>My Numbers</h3></a><a class=card href='/my-boosts'><span class=tag>Orders</span><h3>My Boost</h3></a><a class=card href='/my-logs'><span class=tag>Orders</span><h3>My Logs</h3></a><a class=card href='/refer'><span class=tag>Earn</span><h3>Refer & Earn 🎁</h3></a><a class=card href='/inbox'><span class=tag>Alerts</span><h3>Notifications 🔔</h3></a><a class=card href='/profile'><span class=tag>Account</span><h3>Profile</h3></a></div><h1>Transaction History</h1><p class=sub>Funding, purchases, refunds, admin credit/debit and referral bonus. Tap a row for details.</p>"
+ h+=tx_html(uid)
  return page(uid,"Wallet","wallet",h)
 @web.route("/wallet/fund",methods=["POST"])
 def web_wallet_fund():
@@ -1530,20 +1655,27 @@ def web_wallet_fund():
  d=res.get("data")or{}
  if not res.get("status")or not d.get("account_number"):return page(uid,"Wallet","wallet",f"<div class=card>❌ {esc(res.get('message')or'Could not generate account')}<a class=btn href='/wallet'>Try Again</a></div>")
  bank=(d.get("bank")or{}).get("name")or d.get("bank_name")or"Paystack"
- h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=price>{esc(d['account_number'])} <button style=\"font-size:14px;vertical-align:middle;margin-left:8px;padding:4px 10px;border:0;border-radius:8px;background:#ffd54a;color:#171200;font-weight:700;cursor:pointer\" onclick=\"navigator.clipboard.writeText('{d['account_number']}');this.innerText='Copied ✅'\">📋 Copy</button></div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Please transfer the exact amount only.</p><p class=muted>⏳ This account expires at: <b>{(datetime.now(timezone(timedelta(hours=1)))+timedelta(minutes=30)).strftime('%I:%M %p')}</b></p><a class=btn href='/wallet/check/{esc(ref)}'>I Have Paid, Verify Payment</a><a class='btn ghost' href='/wallet/cancel/{esc(ref)}'>Cancel</a></div>"
+ h=f"<h1>Fund ₦{amt:,}</h1><div class=card><span class=tag>Bank Transfer</span><h3>{esc(bank)}</h3><p class=muted>Account Number</p><div class=row><b id=facc class=price style='letter-spacing:1px'>{esc(d['account_number'])}</b><button type=button class='sbtn y' onclick=\"copyEl('facc',this)\">📋 Copy</button></div><p class=muted>Amount</p><div class=row><b id=famt class=price>{amt}</b><button type=button class='sbtn y' onclick=\"copyEl('famt',this)\">📋 Copy</button></div><p class=muted>Account Name</p><b>{esc(d.get('account_name'))}</b><p class=muted>Transfer the exact amount only. ⏳ This account expires at <b>{(datetime.now(WAT)+timedelta(minutes=30)).strftime('%I:%M %p')}</b>.</p><div class=list id=fst>⏳ Waiting for your transfer… this updates by itself.</div><a class=btn href='/wallet/check/{esc(ref)}'>✅ I Have Paid — Complete</a><button type=button class='btn btn2' onclick='fchk(1)'>🔄 Check Payment</button><a class='btn ghost' href='/wallet/cancel/{esc(ref)}' onclick=\"return confirm('Cancel this funding?')\">❌ Cancel</a></div><script>function fchk(m){{fetch('/wallet/status/{esc(ref)}',{{credentials:'same-origin',cache:'no-store'}}).then(function(r){{return r.json()}}).then(function(d){{var e=document.getElementById('fst');if(d.status=='success'){{e.innerHTML='💰 Wallet funded ✅ New balance ₦'+(d.balance||0).toLocaleString();setTimeout(function(){{location.href='/wallet'}},2500)}}else if(d.status=='cancelled'){{e.textContent='❌ Canceled'}}else if(m){{e.textContent='⏳ Payment not received yet.'}}}}).catch(function(){{}})}}setInterval(fchk,8000)</script>{COPY_JS}"
  return page(uid,"Add Funds","wallet",h)
 @web.route("/wallet/cancel/<ref>")
 def web_wallet_cancel(ref):
  uid=web_uid()
  if not uid:return need_login()
+ r=q("SELECT amount,status FROM payments WHERE ref=%s AND user_id=%s",(ref,uid),1)
+ if not r:return redirect("/wallet")
+ if verify(ref):return page(uid,"Wallet","wallet",f"<div class=card><h3>✅ Payment received</h3><p class=muted>Your transfer arrived, so this was not canceled.</p><div class=price>💰 Wallet funded ₦{r[0] or 0:,}. New balance ₦{bal(uid)[0]:,}</div><a class=btn href='/wallet'>Back to Wallet</a></div>")
  q("UPDATE payments SET status='cancelled' WHERE ref=%s AND user_id=%s AND status='pending'",(ref,uid))
- return redirect("/wallet")
+ return page(uid,"Wallet","wallet",f"<div class=card><h3>❌ Canceled</h3><p class=muted>Funding request of ₦{r[0] or 0:,} was canceled. You were not charged.</p><a class=btn href='/wallet'>Back to Wallet</a></div>")
 @web.route("/wallet/check/<ref>")
 def web_wallet_check(ref):
  uid=web_uid()
  if not uid:return need_login()
+ r=q("SELECT amount,status FROM payments WHERE ref=%s AND user_id=%s",(ref,uid),1)
+ if not r:return redirect("/wallet")
  ok=verify(ref);b=bal(uid)[0]
- h=f"<div class=card><h3>{'✅ Payment confirmed'if ok else'⏳ Payment not confirmed yet'}</h3><div class=price>Balance ₦{b:,}</div><a class=btn href='/wallet'>Back to Wallet</a>{''if ok else f'<a class=btn href=/wallet/check/{esc(ref)}>Check Again</a>'}</div>"
+ if ok:h=f"<div class=card><h3>💰 Wallet funded</h3><div class=price>₦{r[0] or 0:,} added • New balance ₦{b:,}</div><a class=btn href='/wallet'>Back to Wallet</a></div>"
+ elif r[1]=="cancelled":h="<div class=card><h3>❌ Canceled</h3><p class=muted>This funding request was canceled.</p><a class=btn href='/wallet'>Back to Wallet</a></div>"
+ else:h=f"<div class=card><h3>⏳ Payment not received yet</h3><p class=muted>Transfer the exact amount, then check again. We also keep checking in the background and credit you once it arrives.</p><a class=btn href='/wallet/check/{esc(ref)}'>Check Again</a><a class='btn ghost' href='/wallet/cancel/{esc(ref)}' onclick=\"return confirm('Cancel this funding?')\">❌ Cancel</a><a class='btn btn2' href='/wallet'>Back to Wallet</a></div>"
  return page(uid,"Wallet","wallet",h)
 @web.route("/my-logs")
 def web_my_logs():
@@ -1555,7 +1687,6 @@ def web_my_logs():
  for sid,cat,title,price,created,details in rows:
   h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(cat)}</span><h3>{esc(title)}</h3><p class=muted>Order {sid} • ₦{(price or 0):,} • {esc(str(created or'')[:16])}</p><pre>{esc(details)}</pre></div>"
  return page(uid,"My Logs","profile",h)
-web.add_url_rule("/manifest.json",endpoint="web_manifest",view_func=lambda:('{"name":"dLeo Plug","short_name":"dLeo Plug","start_url":"/","display":"standalone","background_color":"#0b0b0f","theme_color":"#0b0b0f","icons":[{"src":"/static/icon.png.PNG","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}',200,{"Content-Type":"application/manifest+json"}))
 @web.route("/profile")
 def web_profile():
  uid=web_uid()
@@ -1564,7 +1695,7 @@ def web_profile():
  b,s,uname,uemail,refs,logs,nums,boosts,vst,adm=r;uname=uname or"";uemail=uemail or""
  link=f"https://t.me/dLeoShopBot?start={uid}";isadm=bool(adm or(uid>0 and uname.lower()==SUPER));rl="vendor"if vst=="approved"else"pending"if vst=="pending"else("admin"if isadm else"user");dash={"vendor":"Vendor Dashboard 🏪","pending":"Vendor Application Pending ⏳"}.get(rl,"Become a Vendor 🏪")
  dashbtn="<a class=btn href='/admin'>Admin Dashboard 🛡️</a>"if isadm else f"<a class=btn href='/vendor'>{dash}</a>"
- h=f"<h1>Profile</h1><div class=card><span class=tag>@{esc(uname)}</span><h3>User ID: {uid}</h3><div class=row><span class=muted>Balance</span><b>₦{b:,}</b></div><div class=row><span class=muted>Total Spent</span><b>₦{s:,}</b></div></div><div class=grid style='margin-top:12px'><a class=card href='/my-logs'><span class=tag>Logs</span><h3>{logs} Orders</h3></a><a class=card href='/my-numbers'><span class=tag>Numbers</span><h3>{nums} Orders</h3></a><a class=card href='/my-boosts'><span class=tag>Boost</span><h3>{boosts} Orders</h3></a><a class=card href='/wallet'><span class=tag>Wallet</span><h3>₦{b:,}</h3></a></div><div class=card style='margin-top:12px'><h3>Refer & Earn</h3><p class=muted>Referrals: {refs}. Earn ₦100 when referral first funds.</p><input readonly value='{link}' onclick='this.select()'><button class=btn onclick=\"navigator.clipboard.writeText('{link}');this.innerText='Copied ✅'\">Copy Referral Link</button></div><div class=card style='margin-top:12px'><h3>Email Login</h3><p class=muted>{'Current email: '+esc(uemail) if uemail else 'Add email and password so you can log in without Telegram.'}</p><form method=post action='/set-email'><label>Email</label><input type=email name=email required value='{esc(uemail)}'><label>Password</label><input type=password name=password required minlength=6><button class=btn>Save Email & Password</button></form></div>{dashbtn}<a class='btn btn2' href='/logout'>Log Out 🚪</a><div class=card style='margin-top:12px'><h3>Support</h3><form method=post action='/support'><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Send Support Message</button></form></div>"
+ h=f"<h1>Profile</h1><div class=card><span class=tag>@{esc(uname)}</span><h3>User ID: {uid}</h3><div class=row><span class=muted>Balance</span><b>₦{b:,}</b></div><div class=row><span class=muted>Total Spent</span><b>₦{s:,}</b></div></div><div class=grid style='margin-top:12px'><a class=card href='/my-logs'><span class=tag>Logs</span><h3>{logs} Orders</h3></a><a class=card href='/my-numbers'><span class=tag>Numbers</span><h3>{nums} Orders</h3></a><a class=card href='/my-boosts'><span class=tag>Boost</span><h3>{boosts} Orders</h3></a><a class=card href='/wallet'><span class=tag>Wallet</span><h3>₦{b:,}</h3></a></div><a class=list href='/refer' style='margin-top:12px'><b>🎁 Refer & Earn</b><div class=muted>{refs} referred • Earn ₦100 per first funding • Website + Telegram links</div></a><a class=list href='/inbox'><b>🔔 Notifications</b><div class=muted>Wallet, referral, restock and announcements</div></a>{INSTALL_CARD}<div class=card style='margin-top:12px'><h3>Email Login</h3><p class=muted>{'Current email: '+esc(uemail) if uemail else 'Add email and password so you can log in without Telegram.'}</p><form method=post action='/set-email'><label>Email</label><input type=email name=email required value='{esc(uemail)}'><label>Password</label><input type=password name=password required minlength=6><button class=btn>Save Email & Password</button></form></div>{dashbtn}<a class='btn btn2' href='/logout'>Log Out 🚪</a><div class=card style='margin-top:12px'><h3>Support</h3><form method=post action='/support'><textarea name=message required rows=4 placeholder='Write your message...'></textarea><button class=btn>Send Support Message</button></form></div>"
  return page(uid,"Profile","profile",h)
 @web.route("/logout")
 def web_logout():
@@ -1666,6 +1797,8 @@ def sup_admin_reply(tid,uid,text,admin_id=0):
    uid=t[0];sup_add(tid,admin_id or super_id()or 0,True,text)
    q("UPDATE support_messages SET read_by_admin=TRUE WHERE ticket_id=%s AND is_admin=FALSE AND read_by_admin=FALSE",(tid,))
   else:tid=None
+ try:push_user(uid,"🎧 Support reply",str(text)[:150],f"/support/{tid}"if tid else"/support")
+ except Exception as e:print("SUPPORT PUSH",repr(e),flush=True)
  if uid and int(uid)>0:
   kb={"inline_keyboard":[[{"text":"Reply 🎧","callback_data":f"supt:{tid}"if tid else"support"}]]}
   send(uid,f"Support 🎧 Reply\n\n{text}"+(f"\n\nTicket #{tid}"if tid else""),kb);return"telegram"
@@ -1706,7 +1839,7 @@ def sup_list_html(rows,admin,base):
   tg=" <span class=cst>Telegram</span>"if src=="telegram"else""
   h+=f"<a class='citem{' unread'if unread else''}' href='{base}/{tid}'>{av}<div class=cmid><div class=crow><b>{esc(subj or 'Support')}</b><time data-t='{esc(at or cr or '')}'></time></div><div class=crow><span class=cprev>{who}{esc(prev[:90])}</span>{badge}</div><div><span class='cst {'cst-open'if st=='open'else'cst-closed'}'>{esc(st or 'open')}</span>{tg}</div></div></a>"
  return h+"</div>"+SUP_TIME_JS
-CHAT_TPL="""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,interactive-widget=resizes-content'><meta name=robots content=noindex><meta name=theme-color content='#14141b'>__FONT__<title>Support | DLEO PLUG</title><style>__CSS__</style></head><body class=chatbody><div class=chat id=chat><header class=chead><a class=cback href='__BACK__' aria-label=Back>&#8592;</a>__AVATAR__<div class=cname><b>__NAME__</b><small>__SUB__</small></div>__ACTION__</header><div class=cmsgs id=msgs><div class=cempty id=empty>Loading messages...</div></div><form class=ccomp id=comp method=post action='__BASE__'><textarea id=box name=message rows=1 placeholder='Type a message' maxlength=4000 required></textarea><button class=csend id=sendbtn aria-label=Send><svg viewBox='0 0 24 24' width=22 height=22 aria-hidden=true><path fill='#171200' d='M3 20.5v-6.2l9-2.3-9-2.3V3.5L22 12z'/></svg></button></form></div><script>
+CHAT_TPL="""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,interactive-widget=resizes-content'><meta name=robots content=noindex><meta name=theme-color content='#14141b'>__FONT__<title>Support | DLEO PLUG</title><style>__CSS__</style></head><body class=chatbody><div class=chat id=chat><header class=chead><a class=cback href='__BACK__' aria-label=Back>&#8592;</a>__AVATAR__<div class=cname><b>__NAME__</b><small>__SUB__</small></div>__ACTION__</header><div class=cmsgs id=msgs><div class=cempty id=empty>Loading messages...</div></div><form class=ccomp id=comp method=post action='__BASE__'><textarea id=box name=message rows=1 placeholder='Type a message' maxlength=4000 required></textarea><button class=csend id=sendbtn aria-label=Send><svg viewBox='0 0 24 24' width=22 height=22 aria-hidden=true><path fill='#09090d' d='M3 20.5v-6.2l9-2.3-9-2.3V3.5L22 12z'/></svg></button></form></div><script>
 (function(){
 var BASE='__BASE__',ADMIN=__ADMIN__,OTHER=__OTHER__,LOGO='/static/icon.png.PNG',last=0,lastRead=0,lastDay='',box=document.getElementById('box'),msgs=document.getElementById('msgs'),busy=false,loaded=false;
 function dkey(d){return d.toDateString()}
@@ -1804,14 +1937,14 @@ def dash_add_log():
  if not uid:return need_login()
  if not dash_guard(uid):return redirect("/dashboard")
  if request.method=="POST":
-  cat=request.form.get("category","").strip();title=request.form.get("title","").strip();price=int(re.sub(r"[^0-9]","",request.form.get("price",""))or 0);desc=request.form.get("description","").strip();backs=[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()]
-  if not cat or not title or price<=0 or not backs:return vpage(uid,"Add Log","<div class=card>❌ Fill category, title, price and backend.<a class=btn href='/dashboard/add-log'>Back</a></div>")
+  cat=request.form.get("category","").strip();title=request.form.get("title","").strip();price=int(re.sub(r"[^0-9]","",request.form.get("price",""))or 0);desc=request.form.get("description","").strip();backs=stock_from_form()
+  if not cat or not title or price<=0 or not backs:return vpage(uid,"Add Log","<div class=card>❌ Fill category, title, price and at least one Log box (preview is optional).<a class=btn href='/dashboard/add-log'>Back</a></div>")
   pid=q("INSERT INTO log_products(category,title,price,vendor_id,status,description)VALUES(%s,%s,%s,%s,'active',%s)RETURNING id",(cat,title,price,uid,desc),1)[0]
-  for line in backs:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
+  stock_insert(pid,backs)
   return vpage(uid,"Add Log",f"<div class=card>✅ Log added.<br>{esc(cat)} | {esc(title)} | ₦{price:,}<br>Backend: {len(backs)}<a class=btn href='/dashboard/my-logs'>My Logs</a></div>")
  cats=q("SELECT name FROM log_categories ORDER BY name")or[]
  opts="".join(f"<option>{esc(c[0])}</option>"for c in cats)
- h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Description</label><textarea name=description rows=4 placeholder='Write product details...'></textarea><label>Price Per Log</label><input name=price type=number required min=1><label>Backend Logs, one per line</label><textarea name=backends required rows=8></textarea><button class=btn>Add Log</button></form></div>"
+ h=f"<h1>Add Log Stock 🪵</h1><div class=card><form method=post><label>Category</label><select name=category>{opts}</select><label>Title</label><input name=title required><label>Description</label><textarea name=description rows=4 placeholder='Write product details...'></textarea><label>Price Per Log</label><input name=price type=number required min=1><h3>Stock</h3><p class=muted>One log per box. Add a preview for each so buyers can choose before paying.</p>"+STOCK_BOXES+"<button class=btn>Add Log</button></form></div>"
  return vpage(uid,"Add Log",h)
 @web.route("/dashboard/my-logs")
 def dash_my_logs():
@@ -1866,11 +1999,11 @@ def dash_sales():
  uid=web_uid()
  if not uid:return need_login()
  if not dash_guard(uid):return redirect("/dashboard")
- rows=q("SELECT id,order_details,sale_price,percent,amount,status,created_at FROM payouts WHERE owner_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
- h="<h1>Sales History 🧾</h1>"
+ rows=q("SELECT id,order_details,sale_price,percent,amount,status,created_at,due_at FROM payouts WHERE owner_id=%s ORDER BY id DESC LIMIT 30",(uid,))or[]
+ h="<h1>Sales History 🧾</h1><p class=sub>Your earning is paid after the 24-hour countdown.</p>"
  if not rows:h+="<div class=card>No sales yet.</div>"
- for pid,det,sale,pct,amt,status,created in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><pre>{esc(det)}</pre><p>Sale ₦{sale:,} • Earning ({pct}%) ₦{amt:,}</p><p class=muted>Payout {pid} • {esc(str(created or'')[:16])}</p></div>"
- return vpage(uid,"Sales",h)
+ for pid,det,sale,pct,amt,status,created,due in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>Payout {pid}</span>{pay_badge(status,due)}<pre>{esc(det)}</pre><p>Sale ₦{sale:,} • Earning ({pct}%) ₦{amt:,}</p><p class=muted>{esc(str(created or'')[:16].replace('T',' '))} UTC</p></div>"
+ return vpage(uid,"Sales",h+COUNT_JS)
 @web.route("/dashboard/edit-details",methods=["GET","POST"])
 def dash_edit():
  uid=web_uid()
@@ -1924,16 +2057,38 @@ def dash_vendor_action(target,action):
  status={"approve":"approved","reject":"rejected","remove":"removed"}.get(action)
  if status:q("UPDATE vendors SET status=%s,role='vendor'WHERE user_id=%s",(status,target));CACHE.pop(f"role:{target}",None);send(target,f"🏪 Vendor status: {status}.")
  return redirect("/admin/vendors")
+def due_ms(due):
+ try:c=datetime.fromisoformat(str(due));c=c.replace(tzinfo=timezone.utc)if c.tzinfo is None else c;return int(c.timestamp()*1000)
+ except:return 0
+def tleft_txt(due):
+ x=max(0,int(due_ms(due)/1000-time.time()))
+ return"✅ Payout Ready"if x<=0 else f"⏳ {x//3600:02d}:{x%3600//60:02d}:{x%60:02d}"
+COUNT_JS="<script>function pdTick(){document.querySelectorAll('[data-due]').forEach(function(e){var s=Math.max(0,Math.floor((+e.dataset.due-Date.now())/1000));if(s>0){e.innerText='⏳ '+String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}else{e.innerText='✅ Payout Ready';var b=e.dataset.btn&&document.getElementById(e.dataset.btn);if(b)b.style.display=''}})}pdTick();setInterval(pdTick,1000)</script>"
+def pay_badge(status,due,btn=""):
+ if status=="paid":return"<b style='color:#ffd54a'>✅ Paid</b>"
+ if status=="awaiting_bank":return"<b class=muted>Waiting for bank details</b>"
+ return f"<b style='font-size:22px;color:#ffd54a;font-variant-numeric:tabular-nums;display:block;margin:6px 0' data-due='{due_ms(due)}' data-btn='{btn}'>{tleft_txt(due)}</b>"
+def pay_product(det):
+ for l in str(det or"").splitlines():
+  if l.startswith("Log:"):return l[4:].strip()
+ return str(det or"").splitlines()[0]if det else"-"
 @web.route("/admin/payouts")
 def dash_payouts():
  uid=admin_uid()
  if not uid:return admin_denied()
  if not uid:return redirect("/admin")
- rows=q("SELECT id,owner_id,role,order_details,sale_price,percent,amount,status,bank_details FROM payouts WHERE status!='paid'ORDER BY id DESC LIMIT 50")or[]
- h="<h1>Pending Payouts 💸</h1>"
+ sel="SELECT p.id,p.owner_id,p.role,p.order_details,p.sale_price,p.percent,p.amount,p.status,p.bank_details,p.due_at,p.created_at,v.full_name,COALESCE(v.username,u.username),v.bank_name,v.account_number,v.account_name FROM payouts p LEFT JOIN vendors v ON v.user_id=p.owner_id LEFT JOIN users u ON u.user_id=p.owner_id "
+ rows=q(sel+"WHERE p.status!='paid' ORDER BY p.due_at ASC,p.id LIMIT 80")or[]
+ paid=q(sel+"WHERE p.status='paid' ORDER BY p.id DESC LIMIT 20")or[]
+ h="<h1>Pending Payouts 💸</h1><p class=sub>Countdown runs 24 hours from the sale. At zero: Payout Ready + Mark as Paid.</p>"
  if not rows:h+="<div class=card>No pending payout.</div>"
- for pid,owner,rl,det,sale,pct,amt,status,bank in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>Payout {pid} • Owner {owner} ({esc(rl)})</h3><pre>{esc(det)}</pre><p>Sale ₦{sale:,} • Earning ({pct}%) ₦{amt:,}</p><pre>{esc(bank or'')}</pre><form method=post action='/admin/payouts/{pid}/paid'><button class=btn>Mark as Paid ✅</button></form></div>"
- return apage(uid,"Payouts","dashboard",h)
+ for pid,owner,rl,det,sale,pct,amt,status,bank,due,cr,fn,un,bn,an,anm in rows:
+  ready=status=="ready_to_pay"or(status=="countdown"and due_ms(due)<=time.time()*1000)
+  bk=f"<div class=row><span class=muted>Bank</span><b>{esc(bn or'-')}</b></div><div class=row><span class=muted>Account Number</span><b id=ac{pid} style='letter-spacing:1px'>{esc(an or'-')}</b></div><div class=row><span class=muted>Account Name</span><b>{esc(anm or'-')}</b></div>"+(f"<button type=button class='sbtn y' onclick=\"copyEl('ac{pid}',this)\">📋 Copy Account Number</button>"if an else"<p class=muted>No bank details saved by this vendor.</p>")
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>Payout {pid} • {esc(rl or 'vendor')}</span><h3 style='margin:8px 0 2px'>{esc(fn or('@'+un if un else str(owner)))}</h3><p class=muted style='margin:0'>@{esc(un or '-')} • ID {owner}</p>{pay_badge(status,due,'pb'+str(pid))}<div class=row><span class=muted>Product</span><b>{esc(pay_product(det))}</b></div><div class=row><span class=muted>Sale amount</span><b>₦{sale:,}</b></div><div class=row><span class=muted>Vendor {pct}%</span><b class=price style='font-size:17px'>₦{amt:,}</b></div><div class=row><span class=muted>Sale date</span><b>{esc(str(cr or'')[:16].replace('T',' '))} UTC</b></div>{bk}<form method=post action='/admin/payouts/{pid}/paid' id=pb{pid} style='{'' if ready else 'display:none'}' onsubmit=\"return confirm('Mark payout {pid} as paid?')\"><button class=btn>Mark as Paid ✅</button></form></div>"
+ if paid:
+  h+="<div class=sec>Paid History</div>"+"".join(f"<div class=list><b>{esc(fn or '@'+str(un or owner))}</b> • ₦{amt:,} • {esc(pay_product(det))}<div class=muted>Payout {pid} • ✅ Paid</div></div>"for pid,owner,rl,det,sale,pct,amt,status,bank,due,cr,fn,un,bn,an,anm in paid)
+ return apage(uid,"Payouts","dashboard",h+COUNT_JS)
 @web.route("/admin/payouts/<int:pid>/paid",methods=["POST"])
 def dash_payout_paid(pid):
  uid=admin_uid()
@@ -1976,13 +2131,24 @@ def dash_bulk_balance():
 def dash_rates():
  uid=admin_uid()
  if not uid:return admin_denied()
- if not uid:return redirect("/admin")
  if request.method=="POST":
-  for k in("FIVESIM_RATE","FIVESIM_PROFIT","GLOBERBOOST_RATE","GLOBERBOOST_PROFIT"):
-   v=request.form.get(k,"").strip()
-   if v:q("INSERT INTO settings(key,value)VALUES(%s,%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(k,v))
-  CACHE.clear();return redirect("/admin/rates?saved=1")
- h="<h1>Set Rates 💲</h1><div class=card><form method=post>"+"".join(f"<label>{k}</label><input name={k} value='{setting(k):g}'>"for k in("FIVESIM_RATE","FIVESIM_PROFIT","GLOBERBOOST_RATE","GLOBERBOOST_PROFIT"))+"<button class=btn>Save Rates</button></form></div>"
+  keys={"sim":("FIVESIM_RATE","FIVESIM_MARKUP"),"globe":("GLOBERBOOST_RATE","GLOBERBOOST_MARKUP")}.get(request.form.get("grp",""),())
+  for k in keys:
+   v=_num(request.form.get(k,""))
+   if v is not None and v>=0:sset(k,f"{v:g}")
+  return redirect("/admin/rates?saved=1")
+ def card(grp,title,unit,rk,mk,sample,note):
+  r,m=setting(rk),setting(mk)
+  return(f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>{title}</h3><p class=muted>{note}</p><form method=post><input type=hidden name=grp value={grp}>"
+   f"<label>Exchange rate (₦ per $1)</label><input id={grp}r name={rk} value='{r:g}' inputmode=decimal oninput='rp_{grp}()'>"
+   f"<label>Markup %</label><input id={grp}m name={mk} value='{m:g}' inputmode=decimal oninput='rp_{grp}()'>"
+   f"<label>Preview: provider cost {unit} ($)</label><input id={grp}c value='{sample}' inputmode=decimal oninput='rp_{grp}()'>"
+   f"<div class=list id={grp}p></div><button class=btn>Save {title}</button></form></div>"
+   f"<script>function rp_{grp}(){{var r=parseFloat(document.getElementById('{grp}r').value)||0,m=parseFloat(document.getElementById('{grp}m').value)||0,c=parseFloat(document.getElementById('{grp}c').value)||0,a=c*r,f=Math.ceil(a*(1+m/100));{'f=Math.max(50,f);' if grp=='globe' else ''}document.getElementById('{grp}p').innerHTML='Cost <b>$'+c+'</b> → × rate ₦'+r.toLocaleString()+' = <b>₦'+a.toLocaleString(undefined,{{maximumFractionDigits:2}})+'</b> → + '+m+'% = <b class=price>₦'+f.toLocaleString()+'</b> final price'}}rp_{grp}()</script>")
+ h="<h1>Set Rates 💲</h1><p class=sub>Each service has its own rate and markup. Changing one never changes the other. New prices show on the website and bot immediately; old orders keep their price.</p>"
+ h+=card("sim","📞 Numbers (5sim)","per number","FIVESIM_RATE","FIVESIM_MARKUP","0.10","Final price = cost × rate + markup %. Manual Bulk Prices still override.")
+ h+=card("globe","🚀 Boost (GloberBoost)","per 1,000","GLOBERBOOST_RATE","GLOBERBOOST_MARKUP","1.00","Final price = cost × rate + markup % (minimum ₦50 per order).")
+ h+="<div class=card style='margin-top:12px'><p class=muted style='margin:0'>Sujan log markups stay on the 🔌 Sujan API page.</p><a class=sbtn href='/admin/sujan'>Open Sujan markups</a></div>"
  return apage(uid,"Rates","dashboard",h)
 @web.route("/admin/sujan",methods=["GET","POST"])
 def dash_sujan():
@@ -1999,13 +2165,15 @@ def dash_sujan():
     key="SUJAN_PCT:"+k[4:].lower();v=v.strip()
     if v=="":q("DELETE FROM settings WHERE key=%s",(key,))
     elif _num(v)is not None:q("INSERT INTO settings(key,value)VALUES(%s,%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(key,v))
-  for k in("suj_pcts","suj_bal","suj_products"):CACHE.pop(k,None)
+  pf=re.sub(r"[^A-Za-z0-9_]","",f.get("SUJAN_PICK_FIELD","")or"")
+  if pf:q("INSERT INTO settings(key,value)VALUES('SUJAN_PICK_FIELD',%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(pf,))
+  for k in("suj_pcts","suj_bal","suj_products","suj_pick_field"):CACHE.pop(k,None)
   return redirect("/admin/sujan?saved=1")
  if not SUJK:return apage(uid,"Sujan API","dashboard",f"<h1>Sujan Logs API 🔌</h1><div class='card awarn'>⚠️ SUJAN_API_KEY is missing. Add it in Render → Environment. Base URL in use: {esc(SUJ)}</div>")
  CACHE.pop("suj_bal",None);b=suj_balance();ps=suj_list();pc=suj_pcts();dp=setting("SUJAN_PCT_DEFAULT")
  cats=sorted(set(x["cat"]for x in ps),key=str.lower)
- h=f"<h1>Sujan Logs API 🔌</h1><div class=card><div class=row><span class=muted>Sujan wallet balance</span><b>{'₦'+format(b,',.2f') if b is not None else 'Could not read'}</b></div><div class=row><span class=muted>API products</span><b>{len(ps)}</b></div><div class=row><span class=muted>In stock</span><b>{sum(1 for x in ps if x['stock']!=0)}</b></div><div class=row><span class=muted>Base URL</span><b style='font-size:13px'>{esc(SUJ)}</b></div><a class=sbtn href='/admin/orders?src=sujan'>🛍️ Sujan orders + backend</a><a class=sbtn href='/admin/products?src=sujan'>📦 Sujan logs</a><a class='sbtn y' href='/admin/sujan'>🔄 Refresh / API test</a></div>"
- h+=f"<div class=card style='margin-top:12px'><form method=post><label>Default markup % (for categories without their own %)</label><input name=SUJAN_PCT_DEFAULT value='{dp:g}'><label>Currency rate (leave 1 if Sujan prices are in Naira)</label><input name=SUJAN_RATE value='{setting('SUJAN_RATE'):g}'><h3>Markup % per category</h3><p class=muted>Leave empty to use the default.</p>"
+ h=f"<h1>Sujan Logs API 🔌</h1><div class=card><div class=row><span class=muted>Sujan wallet balance</span><b>{'🟢 ₦'+format(b,',.2f') if b is not None else 'Could not read'}</b></div><div class=row><span class=muted>API products</span><b>{len(ps)}</b></div><div class=row><span class=muted>In stock</span><b>{sum(1 for x in ps if x['stock']!=0)}</b></div><div class=row><span class=muted>Base URL</span><b style='font-size:13px'>{esc(SUJ)}</b></div><a class=sbtn href='/admin/orders?src=sujan'>🛍️ Sujan orders + backend</a><a class=sbtn href='/admin/products?src=sujan'>📦 Sujan logs</a><a class='sbtn y' href='/admin/sujan'>🔄 Refresh / API test</a></div>"
+ h+=f"<div class=card style='margin-top:12px'><form method=post><label>Default markup % (for categories without their own %)</label><input name=SUJAN_PCT_DEFAULT value='{dp:g}'><label>Currency rate (leave 1 if Sujan prices are in Naira)</label><input name=SUJAN_RATE value='{setting('SUJAN_RATE'):g}'><label>Order field for chosen accounts (from Sujan docs, POST /orders, specific account)</label><input name=SUJAN_PICK_FIELD value='{esc(suj_pick_field())}' placeholder='account_ids'><h3>Markup % per category</h3><p class=muted>Leave empty to use the default.</p>"
  for c in cats:
   ex=next(x for x in ps if x["cat"]==c);h+=f"<label>{esc(c)}</label><input name='pct:{esc(c)}' value='{pc[c.lower()]:g}' placeholder='{dp:g} (default)'>"if c.lower()in pc else f"<label>{esc(c)}</label><input name='pct:{esc(c)}' value='' placeholder='{dp:g} (default)'>"
   h+=f"<p class=muted>Example: {esc(ex['title'][:40])} costs ₦{ex['cost']:,.0f} → you sell ₦{ex['price']:,}</p>"
@@ -2014,6 +2182,10 @@ def dash_sujan():
  h+="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Sujan products</h3><p class=muted>Cost → markup → your selling price. Real Sujan stock is always shown. If your Sujan balance cannot cover an order, the buyer is not charged and sees: Not available now, try again later.</p>"+("".join(f"<div class=list><span class=tag>{esc(x['cat'])}</span><b style='display:block'>{esc(x['title'])}</b><div class=muted>Cost ₦{x['cost']*rate:,.0f} • Markup {x['pct']:g}% • Sells <b class=price style='font-size:15px'>₦{x['price']:,}</b> • {'Stock '+esc(sstock(x))if x['stock']!=0 else'Out of stock'}</div></div>"for x in ps[:300])or"<p class=muted>No products returned by the API.</p>")+"</div>"
  c1,d1=suj_raw("/balance");c2,d2=suj_raw("/products")
  h+=f"<div class=card style='margin-top:12px'><h3>API test (raw reply)</h3><p class=muted>Copy this and send it to whoever is fixing your code if prices or stock look wrong.</p><pre>/balance HTTP {c1}\n{esc(json.dumps(d1,ensure_ascii=False,indent=1)[:2000])}\n\n/products HTTP {c2}\n{esc(json.dumps(d2,ensure_ascii=False,indent=1)[:4000])}</pre></div>"
+ tp=next((x for x in ps if x["stock"]),None)
+ if tp:
+  c4,d4=suj_raw(f"/products/{tp['id']}/stock");op=suj_stock(tp["id"])
+  h+=f"<div class=card style='margin-top:12px'><h3>Stock preview test</h3><p class=muted>{esc(tp['title'][:60])} • {len(op)} preview(s) read for buyers to choose from.</p>"+"".join(f"<div class=list><b>{esc(a)}</b> • {esc(t)}<div class=muted style='white-space:pre-wrap'>{esc(x)}</div></div>"for a,t,x in op[:5])+f"<pre>/products/{esc(tp['id'])}/stock HTTP {c4}\n{esc(json.dumps(d4,ensure_ascii=False,indent=1)[:3000])}</pre></div>"
  last=q("SELECT id,status,api_title,api_response FROM log_stock WHERE source='sujan' ORDER BY id DESC LIMIT 5")or[]
  if last:
   h+="<div class=card style='margin-top:12px'><h3>Last API orders</h3>"+"".join(f"<p><b>#{i}</b> {esc(st)} • {esc(t)}</p><pre>{esc((r or '')[:1500])}</pre>"for i,st,t,r in last)+"</div>"
@@ -2059,16 +2231,27 @@ def dash_category_delete(cid):
 def dash_broadcast():
  uid=admin_uid()
  if not uid:return admin_denied()
- if not uid:return redirect("/admin")
  if request.method=="POST":
-  text=request.form.get("message","").strip();sent=0
-  for(user_id,)in q("SELECT user_id FROM users WHERE user_id>0")or[]:
-   send(user_id,text);sent+=1
-  return apage(uid,"Broadcast","dashboard",f"<div class=card>✅ Broadcast sent to {sent}.</div>")
- h="<h1>Broadcast 📢</h1><div class=card><form method=post><label>Message</label><textarea name=message required rows=6></textarea><button class=btn>Send Broadcast</button></form></div>"
- return apage(uid,"Broadcast","dashboard",h)
+  f=request.form;ch=f.get("channel","both");body=f.get("message","").strip()[:3500];title=f.get("title","").strip()[:120];bt=f.get("btn_text","").strip()[:40];bl=clean_link(f.get("btn_link",""))
+  if ch not in("website","telegram","both"):ch="both"
+  if not body:return apage(uid,"Broadcast","dashboard","<div class='card awarn'>⚠️ Write a message.</div><a class=btn href='/admin/broadcast'>Back</a>")
+  bc_create(title,body,bt if bl else"",bl,ch,(f.get("nonce")or secrets.token_hex(8))[:40])
+  return redirect("/admin/broadcast?sent=1")
+ rows=q("SELECT id,title,body,channel,status,created_at,tg_total,tg_sent,tg_failed,push_sent,web_posted FROM broadcasts ORDER BY id DESC LIMIT 30")or[]
+ busy=any(r[4]=="sending"for r in rows)
+ h=("<meta http-equiv=refresh content=6>"if busy else"")+"<h1>Broadcast 📢</h1><p class=sub>Sends in the background. You can leave this page.</p>"+("<div class='card anote'>✅ Broadcast started. Delivery counts update below.</div>"if request.args.get("sent")else"")
+ h+=f"<div class=card><form method=post onsubmit=\"var b=this.querySelector('button[type=submit]');if(b.disabled)return false;b.disabled=true;b.innerText='Sending...'\"><input type=hidden name=nonce value='{secrets.token_hex(10)}'><label>Send to</label><select name=channel><option value=both>🌐 Website + 🤖 Telegram (both)</option><option value=website>🌐 Website only (bell, home banner, phone notification)</option><option value=telegram>🤖 Telegram only</option></select><label>Title (optional)</label><input name=title maxlength=120><label>Message</label><textarea name=message required rows=6 maxlength=3500></textarea><label>Button text (optional)</label><input name=btn_text maxlength=40 placeholder='e.g. Buy now'><label>Button link (optional)</label><input name=btn_link placeholder='https://... or /numbers'><button type=submit class=btn>Send Broadcast</button></form></div>"
+ h+="<div class=sec>History</div>"
+ if not rows:h+="<div class=card>No broadcasts yet.</div>"
+ for i,t,b,ch,st,cr,tt,ts,tf,ps,wp in rows:
+  lab={"both":"Website + Telegram","website":"Website","telegram":"Telegram"}.get(ch,ch)
+  stb="<span class='badge b-wait'>Sending…</span>"if st=="sending"else"<span class='badge b-ok'>Done</span>"if st=="done"else"<span class='badge b-bad'>Error</span>"
+  tgl=f"Telegram: {ts or 0:,} sent • {tf or 0:,} failed of {tt or 0:,}"if ch in("telegram","both")else""
+  wl=f"Website: {'posted ✅'if wp else 'waiting'} • Phone push: {ps or 0:,}"if ch in("website","both")else""
+  h+=f"<div class=list><span class=tag>{esc(lab)}</span> {stb}<b style='display:block;margin-top:6px'>{esc(t or (b or '')[:60])}</b><div class=muted>{esc(fmt_ts(_ts(cr)))}</div><div class=muted>{esc(tgl)}</div><div class=muted>{esc(wl)}</div></div>"
+ return apage(uid,"Broadcast","dashboard",h+push_warn_html())
 # ================= WEB ADMIN (/admin) — uses the normal website login, admin = super admin only =================
-ADMIN_CSS=".ahead{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#0f0f14;border:1px solid #24242f;border-radius:18px;padding:12px 14px;max-width:760px;margin:auto}.abrand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none}.abadge{width:46px;height:46px;border-radius:50%;object-fit:cover;background:#ffd54a;flex:none}.abrand b{display:block;font-size:19px;color:#fff}.abrand small{color:#a7a7b3}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.stat{background:#14141b;border:1px solid #24242f;border-radius:16px;padding:12px 6px;text-align:center}.stat small{color:#a7a7b3;font-size:12px}.stat b{display:block;font-size:22px;margin-top:4px}.badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.4px;margin:6px 6px 0 0}.b-ok{background:rgba(74,222,128,.14);color:#4ade80}.b-wait{background:rgba(255,213,74,.14);color:#ffd54a}.b-bad{background:rgba(251,113,133,.14);color:#fb7185}.b-info{background:rgba(167,167,179,.14);color:#d4d4dc}.sbtn{display:inline-block;padding:9px 14px;border-radius:11px;font-weight:800;font-size:13px;border:0;cursor:pointer;margin:8px 6px 0 0;background:#22222c;color:#fff;font-family:inherit;text-decoration:none}.sbtn.y{background:#ffd54a;color:#171200}.sbtn.r{background:#dc2626;color:#fff}.acts form{display:inline}.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.awarn{border-color:#ffd54a;color:#ffd54a;margin:10px 0}.anote{border-color:#4ade80;color:#4ade80;margin:10px 0}.apis .row{padding:6px 0;border-bottom:1px solid #1c1c25}.apis .row:last-child{border:0}.bk{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:12px;border-radius:12px;margin:8px 0;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#fff}@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}"
+ADMIN_CSS=".ahead{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#0f0f14;border:1px solid #24242f;border-radius:18px;padding:12px 14px;max-width:760px;margin:auto}.abrand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none}.abadge{width:46px;height:46px;border-radius:50%;object-fit:cover;background:#ffd54a;flex:none}.abrand b{display:block;font-size:19px;color:#fff}.abrand small{color:#a7a7b3}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.stat{background:#14141b;border:1px solid #24242f;border-radius:16px;padding:12px 6px;text-align:center}.stat small{color:#a7a7b3;font-size:12px}.stat b{display:block;font-size:22px;margin-top:4px}.badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.4px;margin:6px 6px 0 0}.b-ok{background:rgba(255,213,74,.14);color:#ffd54a}.b-wait{background:rgba(255,213,74,.14);color:#ffd54a}.b-bad{background:rgba(255,255,255,.14);color:#ffffff}.b-info{background:rgba(167,167,179,.14);color:#d4d4dc}.sbtn{display:inline-block;padding:9px 14px;border-radius:11px;font-weight:800;font-size:13px;border:0;cursor:pointer;margin:8px 6px 0 0;background:#22222c;color:#fff;font-family:inherit;text-decoration:none}.sbtn.y{background:#ffd54a;color:#09090d}.sbtn.r{background:#2a2a35;color:#fff}.acts form{display:inline}.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.awarn{border-color:#ffd54a;color:#ffd54a;margin:10px 0}.anote{border-color:#ffd54a;color:#ffd54a;margin:10px 0}.apis .row{padding:6px 0;border-bottom:1px solid #1c1c25}.apis .row:last-child{border:0}.bk{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:12px;border-radius:12px;margin:8px 0;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#fff}@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}"
 COPY_JS="<script>function copyEl(id,b){var e=document.getElementById(id);if(!e)return;var t=e.tagName=='TEXTAREA'?e.value:e.innerText;var done=function(){var o=b.textContent;b.textContent='Copied ✅';setTimeout(function(){b.textContent=o},1500)};if(navigator.clipboard){navigator.clipboard.writeText(t).then(done)}else{var x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();document.execCommand('copy');x.remove();done()}}</script>"
 def admin_uid():
  """Logged-in website user who is the super admin, else None. Every admin route checks this server-side."""
@@ -2098,7 +2281,7 @@ def api_status_html():
   st="<span class='badge b-ok'>Configured</span>"if v else"<span class='badge b-bad'>Missing</span>"
   if n=="SUJAN_API_KEY"and v:
    sb=suj_balance()
-   st="<span class='badge b-wait'>No answer</span>"if sb is None else(f"<span class='badge b-wait'>Low ₦{sb:,.0f}</span>"if"sujan"in LOW else f"<span class='badge b-ok'>₦{sb:,.0f}</span>")
+   st="<span class='badge b-wait'>No answer</span>"if sb is None else f"<span class='badge b-ok'>🟢 ₦{sb:,.0f}</span>"
   rows.append(f"<div class=row><span>{esc(w)} <small class=muted>{n}</small></span>{st}</div>")
  return"<div class='card apis' style='margin-top:12px'><h3 style='margin-top:0'>API Status</h3>"+"".join(rows)+"</div>"
 @web.route("/admin")
@@ -2110,10 +2293,10 @@ def web_admin_root():
  chk=q("SELECT COUNT(*)FROM log_stock WHERE status IN('api_check','processing')",(),1)[0];ready=q("SELECT COUNT(*)FROM payouts WHERE status='ready_to_pay'",(),1)[0]
  pv=q("SELECT COUNT(*)FROM vendors WHERE status='pending'",(),1)[0];prods=q("SELECT COUNT(*)FROM log_products",(),1)[0]
  warn="".join(f"<div class='card awarn'>⚠️ <b>{n}</b> is missing, so {esc(w)} will not work. Add it in Render → Environment.</div>"for n,w in missing_keys())
- h=f"<h1>Admin Dashboard 🛡️</h1><p class=sub>Everything for DLEO PLUG in one place. Changes save to the database and go live immediately.</p>{warn}<div class=stats><div class=stat><small>Users</small><b>{users:,}</b></div><div class=stat><small>Open chats</small><b class=price style='font-size:22px'>{open_t}</b></div><div class=stat><small>Needs check</small><b class=bad>{chk}</b></div><div class=stat><small>Payouts ready</small><b class=ok>{ready}</b></div></div>"
- h+="<div class=sec>Admin Controls</div><div class=dgrid>"+dcard("/admin/products","📦","Logs & Products",f"{prods} titles + Sujan API")+dcard("/admin/orders","🛍️","Orders",f"{chk} need check"if chk else"All log orders",chk)+dcard("/admin/users","👥","Users",f"{users:,} users")+dcard("/admin/vendors","🏪","Vendors",f"{pv} pending"if pv else"Approve / reject",pv)+dcard("/admin/categories","🗂️","Categories")+dcard("/admin/payouts","💸","Payouts",f"{ready} ready to pay"if ready else"Mark paid",ready)+dcard("/admin/rates","💲","Rates","5sim + GloberBoost")+dcard("/admin/sujan","🔌","Sujan API","Markup, rate, balance, test")+dcard("/admin/stats","📊","Stats")+dcard("/admin/admin-sales","🧾","All Sales")+dcard("/admin/broadcast","📢","Broadcast")+dcard("/admin/bulk-price","📝","Bulk Price")+dcard("/admin/bulk-balance","💰","Bulk Balance")+dcard("/admin/support","🎧","Support",f"{open_t} open",unread)+"</div>"
+ h=f"<h1>Admin Dashboard 🛡️</h1><p class=sub>Everything for DLEO PLUG in one place. Changes save to the database and go live immediately.</p>{warn}{"<div class='card awarn'>🛠️ Maintenance is ON. Users see the maintenance screen. <a class='sbtn y' href='/admin/maintenance'>Manage</a></div>"if maint_on()else""}<div class=stats><div class=stat><small>Users</small><b>{users:,}</b></div><div class=stat><small>Open chats</small><b class=price style='font-size:22px'>{open_t}</b></div><div class=stat><small>Needs check</small><b class=bad>{chk}</b></div><div class=stat><small>Payouts ready</small><b class=ok>{ready}</b></div></div>"
+ h+="<div class=sec>Admin Controls</div><div class=dgrid>"+dcard("/admin/products","📦","Logs & Products",f"{prods} titles + Sujan API")+dcard("/admin/orders","🛍️","Orders",f"{chk} need check"if chk else"All log orders",chk)+dcard("/admin/users","👥","Users",f"{users:,} users")+dcard("/admin/vendors","🏪","Vendors",f"{pv} pending"if pv else"Approve / reject",pv)+dcard("/admin/categories","🗂️","Categories")+dcard("/admin/payouts","💸","Payouts",f"{ready} ready to pay"if ready else"Mark paid",ready)+dcard("/admin/rates","💲","Rates","5sim + GloberBoost")+dcard("/admin/sujan","🔌","Sujan API","Markup, rate, balance, test")+dcard("/admin/stats","📊","Stats")+dcard("/admin/admin-sales","🧾","All Sales")+dcard("/admin/broadcast","📢","Broadcast","Website • Telegram • Both")+dcard("/admin/maintenance","🛠️","Maintenance","ON"if maint_on()else"OFF")+dcard("/admin/export","🗄️","Backup / Export","CSV download")+dcard("/admin/announcement","📣","Announcement","Popup + Telegram")+dcard("/admin/restock","🔔","Restock Alerts","Auto + manual")+dcard("/admin/bulk-price","📝","Bulk Price")+dcard("/admin/bulk-balance","💰","Bulk Balance")+dcard("/admin/support","🎧","Support",f"{open_t} open",unread)+"</div>"
  h+="<div class=sec>My Vendor Tools</div><div class=dgrid>"+dcard("/dashboard/add-log","🪵","Add Log Stock")+dcard("/dashboard/my-logs","📋","My Logs")+dcard("/dashboard/my-categories","🗂️","My Categories")+dcard("/dashboard/my-stats","📈","My Stats")+dcard("/dashboard/sales","🧾","Sales History")+"</div>"
- h+=api_status_html()
+ h+=push_warn_html()+api_status_html()
  return apage(uid,"Admin Dashboard","home",h)
 @web.route("/admin/support")
 def admin_support():
@@ -2187,7 +2370,7 @@ def admin_products():
  return apage(uid,"Products","products",h)
 def _product_form(action,cat="",title="",desc="",price="",new=False,cancel="/admin/products"):
  opts="".join(f"<option{' selected'if c==cat else''}>{esc(c)}</option>"for c in _cats())
- back="<label>Backend Details (one log per line)</label><textarea name=backends rows=6 placeholder='email|password|...'></textarea>"if new else""
+ back="<h3>Stock</h3><p class=muted>One log per box, with its own preview.</p>"+STOCK_BOXES if new else""
  return f"<div class=card><form method=post action='{action}'><label>Category</label><select name=category required>{opts}</select><label>Title</label><input name=title required value='{esc(title)}'><label>Description</label><textarea name=description rows=4>{esc(desc)}</textarea><label>Price (₦)</label><input name=price type=number min=1 required value='{esc(price)}'>{back}<button class=btn>Save</button></form><a class='btn btn2' href='{cancel}'>Cancel</a></div>"
 def _pform():
  f=request.form;return f.get("category","").strip(),f.get("title","").strip(),f.get("description","").strip(),int(re.sub(r"[^0-9]","",f.get("price",""))or 0)
@@ -2199,8 +2382,10 @@ def admin_product_new():
   cat,title,desc,price=_pform();sid=uid
   if not sid:return apage(uid,"New Product","products","<div class=card>❌ Open the Telegram bot once with your admin Telegram account first, so admin products have an owner.<a class=btn href='/admin/products'>Back</a></div>")
   if not cat or not title or price<=0:return apage(uid,"New Product","products","<div class=card>❌ Fill category, title and price.</div>"+_product_form("/admin/products/new",cat,title,desc,price,True))
+  backs=stock_from_form()
+  if not backs:return apage(uid,"New Product","products","<div class='card awarn'>❌ Add at least one log in a Log box (preview is optional).</div>"+_product_form("/admin/products/new",cat,title,desc,price,True))
   pid=q("INSERT INTO log_products(category,title,price,vendor_id,status,description)VALUES(%s,%s,%s,%s,'active',%s)RETURNING id",(cat,title,price,sid,desc),1)[0]
-  for line in[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()]:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line))
+  stock_insert(pid,backs)
   return redirect(f"/admin/products/{pid}/backend")
  return apage(uid,"New Product","products","<h1>New Product</h1>"+_product_form("/admin/products/new",new=True))
 @web.route("/admin/products/<int:pid>/edit",methods=["GET","POST"])
@@ -2224,28 +2409,39 @@ def admin_product_delete(pid):
  # keep sold logs in buyers' history: copy title/category/price onto sold rows, then detach them
  q("UPDATE log_stock s SET api_title=COALESCE(s.api_title,p.title),api_category=COALESCE(s.api_category,p.category),sold_price=COALESCE(s.sold_price,p.price),product_id=NULL FROM log_products p WHERE p.id=%s AND s.product_id=p.id AND s.status NOT IN('available','paused')",(pid,))
  q("DELETE FROM log_stock WHERE product_id=%s AND status IN('available','paused')",(pid,));q("DELETE FROM log_products WHERE id=%s",(pid,));return redirect("/admin/products")
+STOCK_BOXES="<div id=stockboxes></div><button type=button class='btn btn2' onclick='addStock()'>+ Add Stock</button><script>var _sn=0;function addStock(){_sn++;var d=document.createElement('div');d.className='card';d.style.margin='10px 0';d.innerHTML=\"<span class=tag>Stock \"+_sn+\"</span><label>Log * required (buyer sees it only after payment)</label><textarea name=log rows=3 placeholder='email|password|...'></textarea><label>Preview Details (optional, buyer sees this before buying)</label><textarea name=preview rows=2 placeholder='e.g. USA • 2FA on • 2019 account • 1k followers'></textarea><button type=button class='sbtn r' onclick='this.parentNode.remove()'>🗑 Remove</button>\";document.getElementById('stockboxes').appendChild(d)}addStock();(function(){var f=document.getElementById('stockboxes').closest('form');if(f&&!f._sk){f._sk=1;f.addEventListener('submit',function(e){var ok=[].some.call(f.querySelectorAll('textarea[name=log]'),function(t){return t.value.trim()});if(!ok){e.preventDefault();e.stopImmediatePropagation();alert('Add at least one log in a Log box. Preview is optional.')}})}})()</script>"
+def stock_from_form():
+ """Log + Preview boxes from the form (one log per box). Old one-per-line box still accepted."""
+ f=request.form;logs=f.getlist("log");pv=f.getlist("preview");out=[]
+ for i,l in enumerate(logs):
+  l=l.strip()
+  if l and l!="None":out.append((l,(pv[i]if i<len(pv)else"").strip()))
+ for l in f.get("backends","").splitlines():
+  l=l.strip()
+  if l and l!="None":out.append((l,""))
+ return out
+def stock_insert(pid,rows):
+ for l,p in rows:q("INSERT INTO log_stock(product_id,details,preview)VALUES(%s,%s,%s)",(pid,l,p))
+ return len(rows)
 def backend_html(pid,base,edit_url,back_url):
  """Full (unmasked) backend list for one log. Unsold: edit / pause / remove. Sold: view + copy only."""
  r=q("SELECT category,title,price,COALESCE(status,'active')FROM log_products WHERE id=%s",(pid,),1)
  if not r:return None
- rows=q("SELECT s.id,s.details,s.status,s.buyer_id,u.username,s.sold_at,s.sold_price FROM log_stock s LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.product_id=%s ORDER BY CASE s.status WHEN 'available' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END,s.id",(pid,))or[]
+ rows=q("SELECT s.id,s.details,s.status,s.buyer_id,u.username,s.sold_at,s.sold_price,s.preview FROM log_stock s LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.product_id=%s ORDER BY CASE s.status WHEN 'available' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END,s.id",(pid,))or[]
  av=sum(1 for x in rows if x[2]=="available");pa=sum(1 for x in rows if x[2]=="paused");so=len(rows)-av-pa
  h=f"<h1>Backend 🔑</h1><div class=card><span class=tag>{esc(r[0])}</span><h3>{esc(r[1])}</h3><p class=muted>₦{r[2]:,} • Title {esc(r[3])}</p><span class='badge b-ok'>Available {av}</span><span class='badge b-wait'>Paused {pa}</span><span class='badge b-info'>Sold {so}</span><div class=acts><a class=sbtn href='{edit_url}'>✏️ Edit Log</a><a class=sbtn href='{back_url}'>⬅️ Back to Logs</a></div></div>"
- h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Add Backend</h3><form method=post action='{base}/add'><label>Bulk add, one log per line</label><textarea name=backends rows=5 required placeholder='email|password|...'></textarea><button class=btn>Add Backend</button></form></div>"
+ h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Add Stock</h3><p class=muted>One log per box. Each stock gets its own preview that buyers see and choose from before paying.</p><form method=post action='{base}/add'>"+STOCK_BOXES+"<button class=btn>Save Stock</button></form></div>"
  if not av:h+="<div class='card awarn'>No available backend. Customers see this log as out of stock.</div>"
- for i,(sid_,det,stt,buyer,un,at,sp) in enumerate(rows[:400],1):
+ for i,(sid_,det,stt,buyer,un,at,sp,pv) in enumerate(rows[:400],1):
   if stt in("available","paused"):
    tg="<span class='badge b-ok'>Available</span>"if stt=="available"else"<span class='badge b-wait'>Paused • not for sale</span>"
    pz="<button class='sbtn' name=act value=pause>⏸ Pause</button>"if stt=="available"else"<button class='sbtn y' name=act value=resume>▶️ Resume</button>"
-   h+=f"<div class=card style='margin:10px 0'><span class=tag>#{i} • ID {sid_}</span> {tg}<form method=post action='{base}/{sid_}'><textarea id=bk{sid_} name=details rows=3>{esc(det)}</textarea><button type=button class=sbtn onclick=\"copyEl('bk{sid_}',this)\">📋 Copy</button><button class='sbtn y' name=act value=save>💾 Save</button>{pz}<button class='sbtn r' name=act value=delete onclick=\"return confirm('Remove this backend?')\">🗑 Remove</button></form></div>"
+   h+=f"<div class=card style='margin:10px 0'><span class=tag>#{i} • ID {sid_}</span> {tg}<form method=post action='{base}/{sid_}'><label>Log</label><textarea id=bk{sid_} name=details rows=3>{esc(det)}</textarea><label>Preview Details</label><textarea name=preview rows=2 placeholder='What buyers see before buying'>{esc(pv)}</textarea><button type=button class=sbtn onclick=\"copyEl('bk{sid_}',this)\">📋 Copy</button><button class='sbtn y' name=act value=save>💾 Save</button>{pz}<button class='sbtn r' name=act value=delete onclick=\"return confirm('Remove this backend?')\">🗑 Remove</button></form></div>"
   else:
-   h+=f"<div class=card style='margin:10px 0'><span class=tag>#{i} • ID {sid_}</span> {_badge(stt)}<p class=muted>Buyer @{esc(un or '-')} ({buyer or '-'}) • ₦{(sp or 0):,} • {esc(str(at or 'Not recorded')[:16])}</p><div class=bk id=bk{sid_}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('bk{sid_}',this)\">📋 Copy</button><p class=muted>Sold backend is view-only to protect the buyer's history.</p></div>"
+   h+=f"<div class=card style='margin:10px 0'><span class=tag>#{i} • ID {sid_}</span> {_badge(stt)}<p class=muted>Buyer @{esc(un or '-')} ({buyer or '-'}) • ₦{(sp or 0):,} • {esc(str(at or 'Not recorded')[:16])}</p>{('<p class=muted>Preview: '+esc(pv)+'</p>')if pv else''}<div class=bk id=bk{sid_}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('bk{sid_}',this)\">📋 Copy</button><p class=muted>Sold backend is view-only to protect the buyer's history.</p></div>"
  if len(rows)>400:h+="<p class=muted>Showing first 400.</p>"
  return h
-def backend_add(pid):
- n=0
- for line in[x.strip()for x in request.form.get("backends","").splitlines()if x.strip()and x.strip()!="None"]:q("INSERT INTO log_stock(product_id,details)VALUES(%s,%s)",(pid,line));n+=1
- return n
+def backend_add(pid):return stock_insert(pid,stock_from_form())
 def backend_act(pid,sid_):
  a=request.form.get("act","save")
  if a=="delete":q("DELETE FROM log_stock WHERE id=%s AND product_id=%s AND status IN('available','paused')",(sid_,pid))
@@ -2254,6 +2450,7 @@ def backend_act(pid,sid_):
  else:
   d=request.form.get("details","").strip()
   if d:q("UPDATE log_stock SET details=%s WHERE id=%s AND product_id=%s AND status IN('available','paused')",(d,sid_,pid))
+  if"preview"in request.form:q("UPDATE log_stock SET preview=%s WHERE id=%s AND product_id=%s AND status IN('available','paused')",(request.form.get("preview","").strip(),sid_,pid))
 @web.route("/admin/products/<int:pid>/backend",methods=["GET"])
 def admin_product_backend(pid):
  uid=admin_uid()
@@ -2343,12 +2540,619 @@ def pay_hook():
  d=request.get_json(silent=True)or{}
  if d.get("event")=="charge.success":verify(d["data"]["reference"])
  return"ok"
+# ================= ADDED: settings text helpers, inbox, push, referral, history, maintenance, announcement, restock, broadcast, export =================
+WAT=timezone(timedelta(hours=1))  # Nigeria time for dates shown to people
+VAPID_PUB=env("VAPID_PUBLIC_KEY");VAPID_PRIV=env("VAPID_PRIVATE_KEY");VAPID_SUB=env("VAPID_SUBJECT",d="mailto:admin@dleoplug.com.ng")
+if VAPID_SUB and not VAPID_SUB.startswith(("mailto:","https://")):VAPID_SUB="mailto:"+VAPID_SUB
+try:from pywebpush import webpush,WebPushException
+except Exception:webpush=None;WebPushException=Exception
+def bg(fn,*a):threading.Thread(target=fn,args=a,daemon=True).start()
+def sall():
+ """All settings as text (cached 15s). Cleared automatically when settings change."""
+ c=CACHE.get("set:__all")
+ if c and time.time()-c[0]<15:return c[1]
+ try:v={k:(x if x is not None else"")for k,x in(q("SELECT key,value FROM settings")or[])}
+ except Exception as e:print("SETTINGS",repr(e),flush=True);v=c[1]if c else{}
+ CACHE["set:__all"]=(time.time(),v);return v
+def sget(k,d=""):
+ v=sall().get(k);return d if v is None else v
+def sset(k,v):q("INSERT INTO settings(key,value)VALUES(%s,%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(k,str(v)))
+def _ts(s):
+ s=str(s or"").strip()
+ if not s:return 0
+ try:
+  d=datetime.fromisoformat(s.replace("Z","+00:00").replace(" ","T",1))
+  if d.tzinfo is None:d=d.replace(tzinfo=timezone.utc)
+  return d.timestamp()
+ except Exception:return 0
+def fmt_ts(ts):return datetime.fromtimestamp(ts,WAT).strftime("%d %b %Y, %I:%M %p")if ts else"—"
+def parse_local(s):
+ """datetime-local value typed in Nigeria time -> UTC ISO text ('' when empty/invalid)."""
+ try:return datetime.fromisoformat(s.strip()).replace(tzinfo=WAT).astimezone(timezone.utc).isoformat()if s and s.strip()else""
+ except Exception:return""
+def to_local_input(iso):
+ t=_ts(iso);return datetime.fromtimestamp(t,WAT).strftime("%Y-%m-%dT%H:%M")if t else""
+def clean_link(s):
+ s=str(s or"").strip()
+ if s.startswith("//")or not s.startswith(("https://","http://","/")):return""
+ return s[:500]
+def full_link(s):
+ s=clean_link(s);return(SITE+s)if s.startswith("/")else s
+def init2():
+ """New tables/columns only (IF NOT EXISTS). Never drops or renames anything."""
+ for s in["CREATE TABLE IF NOT EXISTS notifications(id SERIAL PRIMARY KEY,user_id BIGINT,title TEXT,body TEXT,link TEXT,kind TEXT,created_at TEXT)",
+ "CREATE TABLE IF NOT EXISTS notif_seen(user_id BIGINT PRIMARY KEY,last_id BIGINT DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,user_id BIGINT,p256dh TEXT,auth TEXT,created_at TEXT)",
+ "CREATE TABLE IF NOT EXISTS broadcasts(id SERIAL PRIMARY KEY,nonce TEXT UNIQUE,title TEXT,body TEXT,btn_text TEXT,btn_link TEXT,channel TEXT,status TEXT,created_at TEXT,tg_total INT DEFAULT 0,tg_sent INT DEFAULT 0,tg_failed INT DEFAULT 0,push_sent INT DEFAULT 0,web_posted BOOLEAN DEFAULT FALSE)",
+ "CREATE TABLE IF NOT EXISTS ann_stats(ann_id TEXT,kind TEXT,n BIGINT DEFAULT 0,PRIMARY KEY(ann_id,kind))",
+ "CREATE TABLE IF NOT EXISTS ann_images(id TEXT PRIMARY KEY,mime TEXT,data BYTEA)",
+ "CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id)",
+ "CREATE INDEX IF NOT EXISTS push_subs_user_idx ON push_subs(user_id)",
+ "ALTER TABLE payments ADD COLUMN IF NOT EXISTS reminders INT DEFAULT 0"]:
+  try:q(s)
+  except Exception as e:print("INIT2",s[:60],repr(e),flush=True)
+ if not q("SELECT 1 FROM settings WHERE key='PRICING_V2'",(),1):  # one time: switch from old fixed profit to rate + markup %
+  for k,v in(("FIVESIM_RATE","1600"),("FIVESIM_MARKUP","30"),("GLOBERBOOST_RATE","1550"),("GLOBERBOOST_MARKUP","25")):sset(k,v)
+  sset("PRICING_V2","1")
+# ---------- Telegram sending (bulk safe) ----------
+def tg_call(method,data):
+ if not TOKEN:return False,{}
+ for i in range(3):
+  try:
+   j=requests.post(f"https://api.telegram.org/bot{TOKEN}/{method}",json=data,timeout=20).json()
+   if j.get("ok"):return True,j
+   ra=(j.get("parameters")or{}).get("retry_after")
+   if ra:time.sleep(min(int(ra),30)+1);continue
+   return False,j
+  except Exception:time.sleep(1)
+ return False,{}
+def tg_users():return[r[0]for r in(q("SELECT user_id FROM users WHERE user_id>0 AND NOT COALESCE(banned,FALSE)ORDER BY user_id")or[])]
+# ---------- Website inbox ----------
+def notif_add(uid,title,body,link="",kind="user"):
+ try:q("INSERT INTO notifications(user_id,title,body,link,kind,created_at)VALUES(%s,%s,%s,%s,%s,%s)",(uid,str(title or"")[:200],str(body or"")[:4000],clean_link(link),kind,now()))
+ except Exception as e:print("NOTIF",repr(e),flush=True)
+def inbox_unread(uid):
+ try:
+  since=(datetime.now(timezone.utc)-timedelta(days=30)).isoformat()
+  return q("SELECT COUNT(*)FROM notifications WHERE(user_id=%s OR user_id IS NULL)AND id>COALESCE((SELECT last_id FROM notif_seen WHERE user_id=%s),0)AND created_at>=%s",(uid,uid,since),1)[0]
+ except Exception:return 0
+# ---------- Home Screen push (Web Push; keys from env or auto-created once in the database) ----------
+_VLOCK=threading.Lock()
+def load_vapid():
+ """Home Screen push keys. Uses Render env VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY if you set them;
+ otherwise creates a key pair ONCE and keeps it in the settings table, so you don't need to add anything."""
+ global VAPID_PUB,VAPID_PRIV
+ if VAPID_PUB and VAPID_PRIV:return VAPID_PUB
+ with _VLOCK:
+  if VAPID_PUB and VAPID_PRIV:return VAPID_PUB
+  try:
+   pub,priv=sget("VAPID_AUTO_PUB"),sget("VAPID_AUTO_PRIV")
+   if not(pub and priv):
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization
+    k=ec.generate_private_key(ec.SECP256R1())
+    b64=lambda b:base64.urlsafe_b64encode(b).decode().rstrip("=")
+    priv=b64(k.private_numbers().private_value.to_bytes(32,"big"))
+    pub=b64(k.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint))
+    q("INSERT INTO settings(key,value)VALUES('VAPID_AUTO_PRIV',%s)ON CONFLICT(key)DO NOTHING",(priv,))
+    q("INSERT INTO settings(key,value)VALUES('VAPID_AUTO_PUB',%s)ON CONFLICT(key)DO NOTHING",(pub,))
+    pub,priv=sget("VAPID_AUTO_PUB"),sget("VAPID_AUTO_PRIV")  # re-read so every worker uses the same pair
+   if pub and priv:VAPID_PUB,VAPID_PRIV=pub,priv
+  except Exception as e:print("VAPID AUTO",repr(e),flush=True)
+ return VAPID_PUB
+def pwa_html():return PWA_HTML.replace("__VAPID__",re.sub(r"[^A-Za-z0-9_\-]","",load_vapid()or""))
+def push_ready():load_vapid();return bool(VAPID_PUB and VAPID_PRIV and webpush)
+def push_send(uids,title,body,url="/",wait=False):
+ """Push to the given user ids (None = every subscriber). Expired subscriptions are removed. Never crashes."""
+ if not push_ready():return 0
+ def run():
+  n=0
+  try:
+   rows=q("SELECT endpoint,p256dh,auth FROM push_subs"+(" WHERE user_id=ANY(%s)"if uids is not None else""),((list(uids),)if uids is not None else()))or[]
+   payload=json.dumps({"title":str(title)[:80],"body":str(body)[:220],"url":clean_link(url)or"/","icon":LOGO})
+   for ep,p,a in rows:
+    try:webpush(subscription_info={"endpoint":ep,"keys":{"p256dh":p,"auth":a}},data=payload,vapid_private_key=VAPID_PRIV,vapid_claims={"sub":VAPID_SUB},ttl=86400);n+=1
+    except WebPushException as e:
+     sc=getattr(getattr(e,"response",None),"status_code",0)
+     if sc in(404,410):q("DELETE FROM push_subs WHERE endpoint=%s",(ep,))
+     else:print("PUSH FAIL",sc,flush=True)
+    except Exception as e:print("PUSH",repr(e)[:160],flush=True)
+  except Exception as e:print("PUSH RUN",repr(e)[:160],flush=True)
+  return n
+ if wait:return run()
+ bg(run);return 0
+def push_user(uid,title,body,url="/"):
+ if uid is not None:push_send([int(uid)],title,body,url)
+def notify_user(uid,title,body,link="/",tg=True,kb=None):
+ """One person: website inbox + Telegram (if they have it) + Home Screen push."""
+ try:
+  notif_add(uid,title,body,link,"user")
+  if tg and uid and int(uid)>0:send(uid,body,kb)
+  push_user(uid,title,body,link)
+ except Exception as e:print("NOTIFY USER",repr(e),flush=True)
+def push_warn_html():
+ if push_ready():return""
+ why="Add pywebpush to requirements.txt and redeploy."if not webpush else"the notification keys could not be created (check the database connection)."
+ return f"<div class='card awarn'>⚠️ Home Screen notifications are off: {esc(why)} Everything else keeps working.</div>"
+# ---------- Referral ----------
+def ref_bonus(uid):
+ """₦100 to the referrer ONCE, on the referred person's first successful funding. No self-referral, no double bonus."""
+ try:
+  if(q("SELECT COUNT(*)FROM payments WHERE user_id=%s AND status='success'",(uid,),1)or[0])[0]>1:return
+  r=q("UPDATE users SET ref_paid=TRUE WHERE user_id=%s AND ref_by IS NOT NULL AND ref_by<>user_id AND NOT COALESCE(ref_paid,FALSE)RETURNING ref_by",(uid,),1)
+  if not r or not q("SELECT 1 FROM users WHERE user_id=%s",(r[0],),1):return
+  credit(r[0],100,"Referral bonus")
+  un=(q("SELECT username FROM users WHERE user_id=%s",(uid,),1)or[""])[0]or str(uid)
+  notify_user(r[0],"🎁 Referral bonus",f"🎁 ₦100 referral bonus credited!\n@{un} funded their wallet for the first time.\nNew balance ₦{bal(r[0])[0]:,}","/refer")
+ except Exception as e:print("REF BONUS",repr(e),flush=True)
+def ref_stats(uid):
+ c=(q("SELECT COUNT(*)FROM users WHERE ref_by=%s AND user_id<>%s",(uid,uid),1)or[0])[0]
+ earn=(q("SELECT COALESCE(SUM(amount),0)FROM transactions WHERE user_id=%s AND note LIKE 'Referral%%' AND amount>0",(uid,),1)or[0])[0]
+ rows=q("SELECT user_id,username,COALESCE(ref_paid,FALSE)FROM users WHERE ref_by=%s AND user_id<>%s ORDER BY COALESCE(ref_paid,FALSE)DESC,user_id DESC LIMIT 100",(uid,uid))or[]
+ return c,int(earn or 0),rows
+# ---------- Transaction History (one list, newest first) ----------
+PAY_ST={"success":"Successful","pending":"Pending","cancelled":"Canceled","canceled":"Canceled","expired":"Canceled"}
+LOG_ST={"sold":"Delivered","api_check":"Processing","processing":"Processing","api_failed":"Failed • refunded","api_refunded":"Refunded"}
+NUM_ST={"active":"Active","completed":"Completed","cancelled":"Canceled","expired":"Expired • refunded"}
+def tx_history(uid,limit=100):
+ out=[]
+ def add(icon,title,at,amt,status,kind,id_,extra=None,cb=None):
+  ts=_ts(at);out.append({"icon":icon,"title":str(title or"")[:80],"ts":ts,"date":fmt_ts(ts),"amt":int(amt or 0),"amt_txt":("+₦"if(amt or 0)>0 else"-₦"if(amt or 0)<0 else"₦")+format(abs(int(amt or 0)),","),"status":status,"kind":kind,"id":id_,"extra":extra or{},"cb":cb})
+ for ref,a,st,at in q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST LIMIT %s",(uid,limit))or[]:
+  s=PAY_ST.get(str(st),str(st or"Pending").title())
+  add("💰","Wallet funding",at,a if st=="success"else 0 if s=="Canceled"else a,s,"pay",ref,{"ref":ref,"pending":st=="pending"},f"payv:{ref}"if st=="pending"else None)
+ for i,a,ty,n,at in q("SELECT id,amount,type,note,created_at FROM transactions WHERE user_id=%s AND COALESCE(type,'')<>'purchase' AND COALESCE(note,'') NOT IN('Paystack funding','Wallet funding') ORDER BY id DESC LIMIT %s",(uid,limit))or[]:
+  n=str(n or"");low=n.lower()
+  if low.startswith("referral"):add("🎁","Referral bonus",at,a,"Successful","ref",i)
+  elif"refund"in low:add("↩️",n,at,a,"Refunded","refund",i)
+  elif low.startswith("admin"):add("🛠️","Admin credit"if(a or 0)>=0 else"Admin debit",at,a,"Successful","admin",i)
+  else:add("💳",n or"Wallet credit",at,a,"Successful","credit",i)
+ for i,c,t,p,st,at,det in q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.status,s.sold_at,s.details FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id WHERE s.buyer_id=%s AND s.status NOT IN('available','paused') ORDER BY s.id DESC LIMIT %s",(uid,limit))or[]:
+  add("🪵"," | ".join(x for x in(c,t)if x)or"Log",at,-(p or 0),LOG_ST.get(st,str(st).title()),"log",i,{"log":det if st=="sold"else""},f"viewlog:{i}"if st=="sold"else None)
+ for i,t,ph,p,st,code,at in q("SELECT id,number_title,phone,price,status,code,created_at FROM number_orders WHERE user_id=%s ORDER BY id DESC LIMIT %s",(uid,limit))or[]:
+  add("📞",f"{t} number",at,-(p or 0),NUM_ST.get(st,str(st).title()),"num",i,{"phone":ph or"","code":code or""},f"txn:{i}")
+ for i,t,l,qt,p,st,at in q("SELECT id,title,link,qty,price,status,created_at FROM boost_orders WHERE user_id=%s ORDER BY id DESC LIMIT %s",(uid,limit))or[]:
+  add("🚀",f"Boost • {t}",at,-(p or 0),str(st or"pending").title(),"boost",i,{"link":l or"","qty":qt},f"txb:{i}")
+ out.sort(key=lambda x:x["ts"],reverse=True);return out[:limit]
+def tx_html(uid,limit=100):
+ rows=tx_history(uid,limit)
+ if not rows:return"<div class=card>No transactions yet.</div>"
+ h=""
+ for x in rows:
+  k=x["kind"];e=x["extra"];key=f"{k}{x['id']}".replace("-","_")
+  if k=="log"and e.get("log"):d=f"<label>Log details</label><textarea id=t{esc(key)} readonly rows=4>{esc(e['log'])}</textarea><button type=button class='sbtn y' onclick=\"copyEl('t{esc(key)}',this)\">📋 Copy log</button>"
+  elif k=="num":d=f"<div class=row><span class=muted>Number</span><b id=n{esc(key)}>{esc(e['phone'])}</b></div><div class=row><span class=muted>OTP</span><b id=o{esc(key)}>{esc(e['code']or'waiting...')}</b></div><textarea id=b{esc(key)} hidden>{esc(e['phone'])}\n{esc(e['code'])}</textarea><button type=button class='sbtn y' onclick=\"copyEl('n{esc(key)}',this)\">📋 Copy number</button>"+(f"<button type=button class=sbtn onclick=\"copyEl('o{esc(key)}',this)\">📋 Copy OTP</button><button type=button class=sbtn onclick=\"copyEl('b{esc(key)}',this)\">📋 Copy both</button>"if e.get("code")else"")
+  elif k=="boost":d=f"<div class=row><span class=muted>Quantity</span><b>{int(e.get('qty')or 0):,}</b></div><p id=l{esc(key)} style='word-break:break-all'>{esc(e['link'])}</p><button type=button class='sbtn y' onclick=\"copyEl('l{esc(key)}',this)\">📋 Copy link</button>"
+  elif k=="pay"and e.get("pending"):d=f"<p class=muted>Waiting for your transfer.</p><a class='sbtn y' href='/wallet/check/{esc(e['ref'])}'>✅ Check Payment</a><a class=sbtn href='/wallet/cancel/{esc(e['ref'])}' onclick=\"return confirm('Cancel this funding?')\">❌ Cancel</a>"
+  else:d="<p class=muted>No extra details.</p>"
+  cl="ok"if x["amt"]>0 else"bad"if x["amt"]<0 else"muted"
+  h+=f"<details class=txr><summary><span class=txi>{x['icon']}</span><div class=txm><b>{esc(x['title'])}</b><small>{esc(x['date'])}</small></div><div class=txa><b class={cl}>{esc(x['amt_txt'])}</b><small>{esc(x['status'])}</small></div></summary><div class=txd>{d}</div></details>"
+ return h+COPY_JS
+# ---------- Maintenance ----------
+def maint_on():
+ try:
+  if sget("MAINT_ON","0")!="1":return False
+  end=_ts(sget("MAINT_END",""))
+  if end and time.time()>=end:sset("MAINT_ON","0");return False  # optional end time reached
+  return True
+ except Exception:return False
+def maint_text():
+ m=sget("MAINT_MSG","").strip()or"🛠️ DLEO PLUG is under maintenance. We'll be back soon."
+ end=_ts(sget("MAINT_END",""))
+ return m+(f"\n\nExpected back: {fmt_ts(end)} (Nigeria time)"if end else"")
+def maint_page():
+ t=esc(maint_text()).replace("\n","<br>")
+ return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>{FONT}<link rel=manifest href='/manifest.json'><meta name=theme-color content='#09090d'><title>Maintenance | DLEO PLUG</title><style>{CSS}</style></head><body><main class=wrap style='text-align:center;padding-top:40px'><img src='{LOGO}' alt='DLEO PLUG' style='width:84px;height:84px;border-radius:50%;object-fit:cover;background:#ffd54a'><h1>DLEO <span style='color:#ffd54a'>PLUG</span></h1><div class=card style='text-align:center'><div style='font-size:44px'>🛠️</div><h3>Under maintenance</h3><p style='line-height:1.7'>{t}</p><p class=muted>Buying and wallet funding are paused for now. Your balance is safe.</p><a class=btn href='/'>🔄 Try again</a></div><details style='margin-top:18px'><summary class=muted style='cursor:pointer'>Admin login</summary><div class=card style='text-align:left;margin-top:8px'><form method=post action='/email-login'><input type=hidden name=next value='/admin'><label>Email</label><input type=email name=email required><label>Password</label><input type=password name=password required><button class=btn>Log In</button></form><a class='btn btn2' href='{BOTLINK}?start=weblogin'>✈️ Continue with Telegram</a></div></details></main></body></html>"
+@web.before_request
+def _gate():
+ try:
+  r=request.args.get("ref","")
+  if r and re.fullmatch(r"-?\d{1,19}",r):g.setref=r
+  if not maint_on():return None
+  p=request.path
+  if p.startswith(("/static","/admin","/paystack","/ann/","/push/"))or p in("/manifest.json","/sw.js","/login","/email-login","/logout","/favicon.ico","/support/unread"):return None
+  if web_is_admin(web_uid()):return None
+  return maint_page(),503
+ except Exception as e:print("GATE",repr(e),flush=True);return None
+@web.after_request
+def _after(resp):
+ try:
+  r=getattr(g,"setref",None)
+  if r and not request.cookies.get("dleo_ref")and str(web_uid()or"")!=r:resp.set_cookie("dleo_ref",r,max_age=30*86400,httponly=True,secure=True,samesite="Lax")
+ except Exception:pass
+ return resp
+# ---------- Announcement popup ----------
+def ann():
+ s=sall();a={k:(s.get("ANN_"+k)or"")for k in("ON","ID","TITLE","TEXT","IMG","BTN","LINK","EXP")}
+ a["img_url"]=(f"/ann/img/{a['ID']}"if a["IMG"]=="upload"else a["IMG"])
+ exp=_ts(a["EXP"]);a["expired"]=bool(exp and time.time()>=exp)
+ a["active"]=a["ON"]=="1"and bool(a["ID"])and bool(a["TITLE"]or a["TEXT"])and not a["expired"]
+ return a
+def ann_stat(aid,kind,n=1):
+ try:q("INSERT INTO ann_stats(ann_id,kind,n)VALUES(%s,%s,%s)ON CONFLICT(ann_id,kind)DO UPDATE SET n=ann_stats.n+EXCLUDED.n",(aid,kind,n))
+ except Exception as e:print("ANN STAT",repr(e),flush=True)
+def ann_card(title,text,img,btn,link):
+ im=f"<img class=annimg src='{esc(img)}' alt=''>"if img else""
+ b=f"<a class=btn href='{esc(link)}' onclick='annClick()'>{esc(btn)}</a>"if btn and link else""
+ return f"<div class=anncard><button type=button class=annx onclick='annClose()' aria-label=Close>&times;</button>{im}<h2>{esc(title)}</h2><div class=anntxt>{esc(text)}</div>{b}</div>"
+def ann_html():
+ try:a=ann()
+ except Exception:return""
+ if not a["active"]:return""
+ aid=re.sub(r"[^a-zA-Z0-9]","",a["ID"])
+ return f"<div id=annpop class=annp hidden><div class=annback onclick='annClose()'></div>{ann_card(a['TITLE'],a['TEXT'],a['img_url'],a['BTN'],clean_link(a['LINK']))}</div><script>(function(){{var id='{aid}',k='ann_closed_'+id,p=document.getElementById('annpop');function ev(t){{try{{navigator.sendBeacon('/ann/ev?k='+t+'&id='+id)}}catch(e){{}}}}window.annClose=function(){{try{{sessionStorage.setItem(k,1)}}catch(e){{}}p.hidden=true;ev('close')}};window.annClick=function(){{try{{sessionStorage.setItem(k,1)}}catch(e){{}}ev('click')}};var s=null;try{{s=sessionStorage.getItem(k)}}catch(e){{}}if(s)return;p.hidden=false;try{{if(!sessionStorage.getItem('ann_v_'+id)){{sessionStorage.setItem('ann_v_'+id,1);ev('view')}}}}catch(e){{ev('view')}}}})()</script>"
+def ann_tg_one(uid,a,st):
+ txt=((f"📣 {a['TITLE']}\n\n"if a["TITLE"]else"📣 ")+a["TEXT"]).strip()
+ kb={"inline_keyboard":[[{"text":a["BTN"][:60],"url":f"{SITE}/ann/go?id={a['ID']}"}]]}if a["BTN"]and clean_link(a["LINK"])else None
+ img=a["img_url"]
+ if img:
+  d={"chat_id":uid,"photo":st.get("photo")or(SITE+img if img.startswith("/")else img)}
+  if len(txt)<=1024:
+   d["caption"]=txt
+   if kb:d["reply_markup"]=kb
+  ok,j=tg_call("sendPhoto",d)
+  if ok:
+   try:st["photo"]=j["result"]["photo"][-1]["file_id"]
+   except Exception:pass
+   if"caption"in d:return True
+ d={"chat_id":uid,"text":txt[:4096]}
+ if kb:d["reply_markup"]=kb
+ return tg_call("sendMessage",d)[0]
+def ann_tg_all(aid):
+ a=ann()
+ if a["ID"]!=aid or not a["active"]:return
+ push_send(None,a["TITLE"]or"DLEO PLUG",a["TEXT"][:200],clean_link(a["LINK"])if clean_link(a["LINK"]).startswith("/")else"/")
+ st={};ok=bad=0
+ for i,uid in enumerate(tg_users()):
+  if ann_tg_one(uid,a,st):ok+=1
+  else:bad+=1
+  time.sleep(0.04)
+  if i%25==24:ann_stat(aid,"tg_sent",ok);ann_stat(aid,"tg_fail",bad);ok=bad=0
+ ann_stat(aid,"tg_sent",ok);ann_stat(aid,"tg_fail",bad)
+def ann_send_one(uid):
+ """New Telegram user: first /start gets the active announcement once."""
+ try:
+  a=ann()
+  if a["active"]:ann_stat(a["ID"],"tg_sent"if ann_tg_one(uid,a,{})else"tg_fail")
+ except Exception as e:print("ANN NEW USER",repr(e),flush=True)
+@web.route("/ann/ev",methods=["POST"])
+def ann_ev():
+ k=request.args.get("k","");a=ann()
+ if k in("view","click","close")and request.args.get("id")==re.sub(r"[^a-zA-Z0-9]","",a["ID"])and a["ID"]:ann_stat(a["ID"],k)
+ return"",204
+@web.route("/ann/go")
+def ann_go():
+ a=ann();link=clean_link(a["LINK"])or"/"
+ if request.args.get("id")==a["ID"]and a["ID"]:ann_stat(a["ID"],"tg_click")
+ return redirect(link)
+@web.route("/ann/img/<aid>")
+def ann_img(aid):
+ r=q("SELECT mime,data FROM ann_images WHERE id='current'",(),1)
+ if not r:return"",404
+ return Response(bytes(r[1]),mimetype=r[0]or"image/png",headers={"Cache-Control":"public, max-age=86400"})
+# ---------- Restock alerts (generic text only, never provider names) ----------
+RESTOCK={"sim":("Numbers are fully in stock ✅","/numbers","numbers:0","RESTOCK_SIM_USD","5sim balance ($)"),
+ "globe":("Boost services are fully available ✅","/boost","boost","RESTOCK_GLOBE_USD","GloberBoost balance ($)"),
+ "sujan":("Logs are fully in stock ✅","/","logs:0","RESTOCK_SUJAN_NGN","Sujan balance (₦)")}
+def prov_balances():
+ o={"sim":None,"globe":None,"sujan":None}
+ try:
+  if SIMK:
+   r=requests.get(f"{SIM}/user/profile",headers=SH,timeout=15)
+   if r.status_code==200:o["sim"]=float(r.json().get("balance",0))
+ except Exception as e:print("BAL SIM",repr(e),flush=True)
+ try:
+  if GLOBEK:
+   d=globe("balance")
+   if isinstance(d,dict)and"balance"in d:o["globe"]=float(d.get("balance")or 0)
+ except Exception as e:print("BAL GLOBE",repr(e),flush=True)
+ try:
+  if SUJK:CACHE.pop("suj_bal",None);o["sujan"]=suj_balance()
+ except Exception as e:print("BAL SUJAN",repr(e),flush=True)
+ return o
+def restock_send(k):
+ msg,web_url,cb,_,_=RESTOCK[k]
+ def run():
+  notif_add(None,"🔔 Restock",msg,web_url,"restock");push_send(None,"DLEO PLUG",msg,web_url,wait=True)
+  kb={"inline_keyboard":[[{"text":"🛒 Buy now","callback_data":cb}],[{"text":"🌐 Open website","url":SITE+web_url}]]}
+  for uid in tg_users():tg_call("sendMessage",{"chat_id":uid,"text":f"🔔 {msg}\n\nTap below to buy now.","reply_markup":kb});time.sleep(0.04)
+ bg(run)
+def restock_check(bals):
+ for k,b in bals.items():
+  if b is None:continue
+  key="RESTOCK_STATE_"+k;th=setting(RESTOCK[k][3]);st=sget(key,"");above=b>=th
+  if st=="":sset(key,"1"if above else"0");continue  # first run: remember, no alert
+  if above and st=="0":
+   if q("UPDATE settings SET value='1' WHERE key=%s AND value='0' RETURNING key",(key,),1):restock_send(k)  # once per crossing
+  elif not above and st=="1":sset(key,"0")
+def monitor_loop():
+ time.sleep(30)
+ while 1:
+  try:
+   b=prov_balances()
+   if b["sujan"]is not None:suj_low(b["sujan"])
+   restock_check(b)
+  except Exception as e:print("MONITOR",repr(e),flush=True)
+  time.sleep(300)
+# ---------- Wallet funding background checker ----------
+def pay_loop():
+ """Checks pending payments even after the person closes the site/app. Credits once (verify), 2 reminders max, then Canceled."""
+ time.sleep(40)
+ while 1:
+  try:
+   if PAY and DB:
+    old=(datetime.now(timezone.utc)-timedelta(minutes=35)).isoformat()
+    for ref,in q("SELECT ref FROM payments WHERE status='pending' AND created_at IS NOT NULL AND created_at<%s ORDER BY created_at DESC LIMIT 40",(old,))or[]:
+     if not verify(ref):q("UPDATE payments SET status='cancelled' WHERE ref=%s AND status='pending'",(ref,))
+    for ref,uid,amt,cr,rem in q("SELECT ref,user_id,amount,created_at,COALESCE(reminders,0)FROM payments WHERE status='pending' AND created_at>=%s ORDER BY created_at LIMIT 60",(old,))or[]:
+     if verify(ref):continue
+     age=time.time()-_ts(cr)
+     if(rem==0 and age>=600)or(rem==1 and age>=1200):
+      if q("UPDATE payments SET reminders=%s WHERE ref=%s AND status='pending' AND COALESCE(reminders,0)=%s RETURNING ref",(rem+1,ref,rem),1):
+       notify_user(uid,"⏳ Funding not completed",f"⏳ Your ₦{amt or 0:,} wallet funding is still waiting.\nTransfer the exact amount to the account shown, then tap Check Payment. It cancels 30 minutes after you started.","/wallet",kb={"inline_keyboard":[[{"text":"✅ Check Payment","callback_data":f"checkpay:{ref}"}],[{"text":"❌ Cancel","callback_data":f"cancelpay:{ref}"}]]})
+  except Exception as e:print("PAY LOOP",repr(e),flush=True)
+  time.sleep(60)
+# ---------- Broadcast engine ----------
+def bc_run(bid):
+ try:
+  r=q("SELECT title,body,btn_text,btn_link,channel FROM broadcasts WHERE id=%s",(bid,),1)
+  if not r:return
+  title,body,bt,bl,ch=r;title=title or"";link=full_link(bl);rel=clean_link(bl)
+  if ch in("website","both"):
+   notif_add(None,title or"📢 Announcement",body,rel,"broadcast")
+   n=push_send(None,title or"DLEO PLUG",body,rel if rel.startswith("/")else"/inbox",wait=True)
+   q("UPDATE broadcasts SET web_posted=TRUE,push_sent=%s WHERE id=%s",(n,bid))
+  if ch in("telegram","both"):
+   us=tg_users();q("UPDATE broadcasts SET tg_total=%s WHERE id=%s",(len(us),bid))
+   txt=((f"📢 {title}\n\n"if title else"📢 ")+body)[:4096];kb={"inline_keyboard":[[{"text":(bt or"Open")[:60],"url":link}]]}if link else None
+   ok=bad=0
+   for i,uid in enumerate(us):
+    d={"chat_id":uid,"text":txt}
+    if kb:d["reply_markup"]=kb
+    if tg_call("sendMessage",d)[0]:ok+=1
+    else:bad+=1
+    time.sleep(0.04)
+    if i%20==19:q("UPDATE broadcasts SET tg_sent=%s,tg_failed=%s WHERE id=%s",(ok,bad,bid))
+   q("UPDATE broadcasts SET tg_sent=%s,tg_failed=%s WHERE id=%s",(ok,bad,bid))
+  q("UPDATE broadcasts SET status='done' WHERE id=%s",(bid,))
+ except Exception as e:
+  print("BROADCAST",repr(e),flush=True)
+  try:q("UPDATE broadcasts SET status='error' WHERE id=%s",(bid,))
+  except Exception:pass
+def bc_create(title,body,bt,bl,ch,nonce):
+ r=q("INSERT INTO broadcasts(nonce,title,body,btn_text,btn_link,channel,status,created_at)VALUES(%s,%s,%s,%s,%s,%s,'sending',%s)ON CONFLICT(nonce)DO NOTHING RETURNING id",(nonce,title,body,bt,clean_link(bl),ch,now()),1)
+ if r:bg(bc_run,r[0])
+ return bool(r)
+def bc_banner():
+ """Home banner: latest website broadcast (7 days). Close hides it on this phone."""
+ try:
+  since=(datetime.now(timezone.utc)-timedelta(days=7)).isoformat()
+  r=q("SELECT id,title,body,link FROM notifications WHERE user_id IS NULL AND kind='broadcast' AND created_at>=%s ORDER BY id DESC LIMIT 1",(since,),1)
+  if not r:return""
+  i,t,b,l=r;btn=f"<a class=btn href='{esc(l)}'>Open</a>"if l else""
+  return f"<div class='card bcban' id=bc{i} hidden><div class=row><span class=tag>📢 Announcement</span><button type=button class=lmx style='position:static;width:30px;height:30px;font-size:18px' onclick=\"localStorage.setItem('bc_x_{i}',1);this.closest('.card').remove()\">&times;</button></div><h3>{esc(t)}</h3><p style='white-space:pre-wrap;margin:0'>{esc(b)}</p>{btn}</div><script>try{{if(!localStorage.getItem('bc_x_{i}'))document.getElementById('bc{i}').hidden=false}}catch(e){{document.getElementById('bc{i}').hidden=false}}</script>"
+ except Exception:return""
+# ---------- PWA: manifest, service worker, install + push buttons ----------
+CSS+=(".bell{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:#17171f;border:1px solid #2a2a35;font-size:18px;text-decoration:none}.bell i{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ffd54a;color:#09090d;font-style:normal;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center}"
+".txr{background:#14141b;border:1px solid #24242f;border-radius:16px;margin:8px 0;overflow:hidden}.txr summary{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;list-style:none;color:#fff}.txr summary::-webkit-details-marker{display:none}.txr[open]{border-color:#ffd54a}.txi{width:40px;height:40px;border-radius:50%;background:#22222c;display:flex;align-items:center;justify-content:center;font-size:19px;flex:none}.txm{flex:1;min-width:0}.txm b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.txm small,.txa small{display:block;color:#a7a7b3;font-size:12px}.txa{text-align:right;flex:none}.txa b{display:block;font-size:14px}.txd{padding:4px 14px 14px;border-top:1px solid #1c1c25}"
+".sbtn{display:inline-block;padding:9px 14px;border-radius:11px;font-weight:800;font-size:13px;border:0;cursor:pointer;margin:8px 6px 0 0;background:#22222c;color:#fff;font-family:inherit;text-decoration:none}.sbtn.y{background:#ffd54a;color:#09090d}"
+".annp{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:16px}.annback{position:absolute;inset:0;background:rgba(0,0,0,.8)}.anncard{position:relative;width:100%;max-width:420px;max-height:90vh;overflow:auto;background:#14141b;border:1px solid #ffd54a;border-radius:22px;padding:22px 18px 18px;color:#fff;text-align:center}.annimg{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:14px;margin:6px 0 10px;background:#09090d}.anncard h2{margin:6px 0;font-size:21px;color:#ffd54a}.anntxt{color:#fff;white-space:pre-wrap;line-height:1.55;font-size:15px}.annx{position:absolute;top:10px;right:10px;width:34px;height:34px;border-radius:50%;border:0;background:#22222c;color:#fff;font-size:20px;cursor:pointer}"
+".instbar{display:flex;align-items:center;gap:8px;background:#14141b;border:1px solid #ffd54a;border-radius:16px;padding:10px 12px;margin:12px 0}.instbar span{flex:1;font-size:14px;font-weight:700}.instbar button{border:0;border-radius:10px;padding:8px 12px;font-weight:900;cursor:pointer;background:#ffd54a;color:#09090d;font-family:inherit}.instbar button.x{background:#22222c;color:#fff}.ihelp{white-space:pre-line;text-align:left;line-height:1.8;font-size:15px}.bcban{border-color:#ffd54a;margin-top:12px}")
+MANIFEST=json.dumps({"name":"DLEO PLUG","short_name":"DLEO PLUG","description":"Logs • Numbers • Boost","id":"/","start_url":"/?source=app","scope":"/","display":"standalone","orientation":"portrait","background_color":"#09090d","theme_color":"#09090d","icons":[{"src":LOGO,"sizes":"192x192","type":"image/png","purpose":"any"},{"src":LOGO,"sizes":"512x512","type":"image/png","purpose":"any"},{"src":LOGO,"sizes":"512x512","type":"image/png","purpose":"maskable"}]})
+SW_JS="""self.addEventListener('install',function(e){self.skipWaiting()});
+self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
+self.addEventListener('fetch',function(e){if(e.request.mode!=='navigate')return;e.respondWith(fetch(e.request).catch(function(){return new Response('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="background:#09090d;color:#fff;font-family:sans-serif;text-align:center;padding:48px 20px"><h2>DLEO <span style="color:#ffd54a">PLUG</span></h2><p style="color:#a7a7b3">You are offline. Check your connection and try again.</p></body>',{headers:{'Content-Type':'text/html; charset=utf-8'}})}))});
+self.addEventListener('push',function(e){var d={};try{d=e.data.json()}catch(x){d={title:'DLEO PLUG',body:e.data?e.data.text():''}}e.waitUntil(self.registration.showNotification(d.title||'DLEO PLUG',{body:d.body||'',icon:d.icon||'/static/icon.png.PNG',badge:'/static/icon.png.PNG',data:{url:d.url||'/'}}))});
+self.addEventListener('notificationclick',function(e){e.notification.close();var u=new URL((e.notification.data&&e.notification.data.url)||'/',self.location.origin).href;e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(function(cs){for(var i=0;i<cs.length;i++){var c=cs[i];if(c.url.indexOf(self.location.origin)===0&&'focus' in c){return c.focus().then(function(w){return w&&w.navigate?w.navigate(u):null}).catch(function(){return clients.openWindow(u)})}}return clients.openWindow(u)}))});
+"""
+web.add_url_rule("/manifest.json",endpoint="web_manifest2",view_func=lambda:(MANIFEST,200,{"Content-Type":"application/manifest+json","Cache-Control":"no-cache"}))
+web.add_url_rule("/sw.js",endpoint="web_sw",view_func=lambda:(SW_JS,200,{"Content-Type":"application/javascript","Service-Worker-Allowed":"/","Cache-Control":"no-cache"}))
+PWA_HTML="""<div id=insthelp class=lm><div class=lmback onclick="document.getElementById('insthelp').classList.remove('open')"></div><div class=lmcard><button type=button class=lmx onclick="document.getElementById('insthelp').classList.remove('open')">&times;</button><img class=lmlogo src='/static/icon.png.PNG' alt=''><h2 class=lmh>Install DLEO <b>PLUG</b></h2><div class=ihelp id=ihtext></div><button type=button class=btn onclick="document.getElementById('insthelp').classList.remove('open')">OK</button></div></div><script>
+var VAPID='__VAPID__',DEFER=null;
+if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){})}
+function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
+function isAndroid(){return /android/i.test(navigator.userAgent)}
+function isApp(){return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true}
+function instShow(){document.querySelectorAll('.instonly').forEach(function(e){e.hidden=isApp()});var b=document.getElementById('instbar');if(b){var x=null;try{x=localStorage.getItem('inst_x')}catch(e){}b.hidden=isApp()||!!x}}
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();DEFER=e;instShow()});
+window.addEventListener('appinstalled',function(){DEFER=null;instShow()});
+function installApp(){if(isApp()){alert('DLEO PLUG is already on your Home Screen ✅');return}if(DEFER){DEFER.prompt();DEFER.userChoice.then(function(){DEFER=null;instShow()});return}
+var t;if(isIOS()){t=/crios|fxios|edgios/i.test(navigator.userAgent)?'On iPhone/iPad:\\n1. Tap the Share button ⬆️ (top or bottom of the browser).\\n2. Tap “Add to Home Screen” ➕.\\n3. Tap “Add”.\\n\\nIf you don’t see it, open this site in Safari and do the same.':'On iPhone/iPad (Safari):\\n1. Tap the Share button ⬆️ at the bottom of Safari.\\n2. Scroll down and tap “Add to Home Screen” ➕.\\n3. Tap “Add”. DLEO PLUG now opens like an app.\\n\\nTo get notifications: open DLEO PLUG from your Home Screen, then tap 🔔 Turn on notifications.'}
+else if(isAndroid()){t='On Android (Chrome):\\n1. Tap the menu ⋮ at the top right.\\n2. Tap “Install app” or “Add to Home screen”.\\n3. Tap “Install”.\\n\\nSamsung Internet: tap ☰ → “Add page to” → “Home screen”.'}
+else{t='On computer (Chrome / Edge):\\nClick the install icon ⊕ in the address bar, or open the menu ⋮ → “Install DLEO PLUG”.'}
+document.getElementById('ihtext').textContent=t;document.getElementById('insthelp').classList.add('open')}
+function instDismiss(){try{localStorage.setItem('inst_x',1)}catch(e){}var b=document.getElementById('instbar');if(b)b.hidden=true}
+function b64u(s){var p='='.repeat((4-s.length%4)%4),b=(s+p).replace(/-/g,'+').replace(/_/g,'/'),r=atob(b),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
+function pushSave(s){return fetch('/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(s)})}
+function enablePush(btn){if(!('serviceWorker' in navigator)||!('PushManager' in window)||!window.Notification){alert(isIOS()?'On iPhone: first add DLEO PLUG to your Home Screen (Share ⬆️ → Add to Home Screen), open it from the Home Screen, then tap this button again.':'This browser does not support notifications. Try Chrome.');return}
+if(!VAPID){alert('Notifications are not available yet. Please try again later.');return}
+Notification.requestPermission().then(function(p){if(p!=='granted'){alert('Notifications are blocked. Allow notifications for this site in your browser settings.');return}
+navigator.serviceWorker.ready.then(function(reg){return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)})})}).then(pushSave).then(function(){if(btn)btn.textContent='🔔 Notifications on ✅'}).catch(function(){alert('Could not turn on notifications. Please try again.')})})}
+document.addEventListener('DOMContentLoaded',function(){instShow();if(window.Notification&&Notification.permission==='granted'){document.querySelectorAll('.pushbtn').forEach(function(b){b.textContent='🔔 Notifications on ✅'});if(VAPID&&'serviceWorker' in navigator&&'PushManager' in window){navigator.serviceWorker.ready.then(function(r){return r.pushManager.getSubscription()}).then(function(s){if(s)pushSave(s)}).catch(function(){})}}});
+</script>"""
+INSTALL_CARD="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>📲 DLEO PLUG App</h3><p class=muted>Add DLEO PLUG to your Home Screen and get notifications for wallet funding, restocks, replies and more.</p><button type=button class='btn instonly' onclick='installApp()'>📲 Install App / Add to Home Screen</button><button type=button class='btn btn2 pushbtn' onclick='enablePush(this)'>🔔 Turn on notifications</button></div>"
+INSTALL_BAR="<div class=instbar id=instbar hidden><span>📲 Add DLEO PLUG to your Home Screen</span><button type=button onclick='installApp()'>Install</button><button type=button class=x onclick='instDismiss()' aria-label=Close>✕</button></div>"
+@web.route("/push/subscribe",methods=["POST"])
+def push_subscribe():
+ d=request.get_json(silent=True)or{};ep=str(d.get("endpoint")or"");k=d.get("keys")or{}
+ if not ep.startswith("https://")or not k.get("p256dh")or not k.get("auth"):return{"ok":False},400
+ uid=web_uid()
+ q("INSERT INTO push_subs(endpoint,user_id,p256dh,auth,created_at)VALUES(%s,%s,%s,%s,%s)ON CONFLICT(endpoint)DO UPDATE SET user_id=COALESCE(EXCLUDED.user_id,push_subs.user_id),p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth",(ep[:1000],uid,str(k["p256dh"])[:300],str(k["auth"])[:100],now()))
+ return{"ok":True}
+# ---------- Inbox + Refer & Earn pages ----------
+@web.route("/inbox")
+def web_inbox():
+ uid=web_uid()
+ if not uid:return need_login()
+ since=(datetime.now(timezone.utc)-timedelta(days=60)).isoformat()
+ rows=q("SELECT id,title,body,link,created_at FROM notifications WHERE(user_id=%s OR user_id IS NULL)AND created_at>=%s ORDER BY id DESC LIMIT 60",(uid,since))or[]
+ seen=(q("SELECT last_id FROM notif_seen WHERE user_id=%s",(uid,),1)or[0])[0]or 0
+ if rows:q("INSERT INTO notif_seen(user_id,last_id)VALUES(%s,%s)ON CONFLICT(user_id)DO UPDATE SET last_id=GREATEST(notif_seen.last_id,EXCLUDED.last_id)",(uid,rows[0][0]))
+ h="<h1>Notifications 🔔</h1><p class=sub>Wallet, referral, restock and announcements.</p><button type=button class='btn btn2 pushbtn' onclick='enablePush(this)'>🔔 Turn on phone notifications</button>"
+ if not rows:h+="<div class=card style='margin-top:12px'>No notifications yet.</div>"
+ for i,t,b,l,at in rows:
+  new="<span class=tag>New</span> "if i>seen else""
+  h+=f"<div class=card style='margin:10px 0{';border-color:#ffd54a'if i>seen else''}'>{new}<h3>{esc(t)}</h3><p style='white-space:pre-wrap;margin:0'>{esc(b)}</p><p class=muted>{esc(fmt_ts(_ts(at)))}</p>{f'<a class=btn href={chr(39)}{esc(l)}{chr(39)}>Open</a>'if l else''}</div>"
+ return page(uid,"Notifications","profile",h)
+@web.route("/refer")
+def web_refer():
+ uid=web_uid()
+ if not uid:return need_login()
+ c,earn,rows=ref_stats(uid);wl=f"{SITE}/?ref={uid}";bl=f"{BOTLINK}?start={uid}"
+ hist=q("SELECT amount,created_at FROM transactions WHERE user_id=%s AND note LIKE 'Referral%%' AND amount>0 ORDER BY id DESC LIMIT 50",(uid,))or[]
+ def box(i,lab,v):return f"<label>{lab}</label><input id={i} readonly value='{esc(v)}' onclick='this.select()'><div style='display:flex;gap:8px'><button type=button class='btn' style='margin-top:4px' onclick=\"copyEl('{i}',this)\">📋 Copy</button><button type=button class='btn btn2' style='margin-top:4px' onclick=\"refShare('{esc(v)}')\">📤 Share</button></div>"
+ h=f"<h1>Refer & Earn 🎁</h1><p class=sub>Earn ₦100 when someone you invite funds their wallet for the first time.</p><div class=stats style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><div class=card style='text-align:center'><small class=muted>Total referred</small><div class=price style='font-size:26px'>{c:,}</div></div><div class=card style='text-align:center'><small class=muted>Total earned</small><div class=price style='font-size:26px'>₦{earn:,}</div></div></div><div class=card style='margin-top:12px'>{box('rw','🌐 Website link',wl)}{box('rb','🤖 Telegram bot link',bl)}</div>"
+ h+="<div class=sec>Your referrals</div>"+("".join(f"<div class=list><div class=row><b>@{esc(un or ru)}</b><span class={'ok'if pd else'muted'}>{'✅ ₦100 earned'if pd else'⏳ Waiting first funding'}</span></div></div>"for ru,un,pd in rows)or"<div class=card>No referrals yet. Share your link to start earning.</div>")
+ h+="<div class=sec>Referral earnings</div>"+("".join(f"<div class=list><div class=row><b>🎁 Referral bonus</b><span class=ok>+₦{a:,}</span></div><div class=muted>{esc(fmt_ts(_ts(at)))}</div></div>"for a,at in hist)or"<div class=card>No referral earnings yet.</div>")
+ h+="<script>function refShare(u){var t='Join DLEO PLUG – logs, numbers and boost 🚀';if(navigator.share){navigator.share({title:'DLEO PLUG',text:t,url:u}).catch(function(){})}else{location.href='https://wa.me/?text='+encodeURIComponent(t+' '+u)}}</script>"+COPY_JS
+ return page(uid,"Refer & Earn","profile",h)
+@web.route("/wallet/status/<ref>")
+def web_wallet_status(ref):
+ uid=web_uid()
+ if not uid:return{"status":"login"},401
+ r=q("SELECT status FROM payments WHERE ref=%s AND user_id=%s",(ref,uid),1)
+ if not r:return{"status":"missing"},404
+ st=r[0]
+ if st=="pending"and verify(ref):st="success"
+ return{"status":st,"balance":bal(uid)[0]}
+# ---------- Admin: Maintenance ----------
+@web.route("/admin/maintenance",methods=["GET","POST"])
+def admin_maint():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ if request.method=="POST":
+  was=maint_on();on=request.form.get("on")=="1"
+  sset("MAINT_ON","1"if on else"0");sset("MAINT_MSG",request.form.get("msg","").strip()[:1500]);sset("MAINT_END",parse_local(request.form.get("end","")))
+  return redirect("/admin/maintenance?saved=1"+("&off=1"if was and not on else""))
+ on=maint_on();m=sget("MAINT_MSG","");end=to_local_input(sget("MAINT_END",""))
+ st="<span class='badge b-wait'>ON • users see maintenance</span>"if on else"<span class='badge b-ok'>OFF • shop is open</span>"
+ h=f"<h1>Maintenance 🛠️</h1><p class=sub>Only you can see and control this. While ON, users can't buy or fund; you can still use the full site, admin and bot to test.</p><div class=card>{st}<form method=post><label>Mode</label><select name=on><option value=0{'' if on else ' selected'}>OFF – shop open</option><option value=1{' selected' if on else ''}>ON – maintenance</option></select><label>Message users see (website + bot)</label><textarea name=msg rows=4 placeholder='🛠️ DLEO PLUG is under maintenance. We will be back soon.'>{esc(m)}</textarea><label>Optional end time (Nigeria time). Maintenance turns off by itself at this time.</label><input type=datetime-local name=end value='{esc(end)}'><button class=btn>Save</button></form></div>"
+ h+=f"<div class=card style='margin-top:12px{';border-color:#ffd54a'if request.args.get('off')else''}'><h3 style='margin-top:0'>We are back 📢</h3><p class=muted>Optional: tell everybody the shop is open again (website + Telegram + phone notifications).</p><form method=post action='/admin/maintenance/back' onsubmit=\"this.querySelector('button').disabled=true\"><input type=hidden name=nonce value='{secrets.token_hex(8)}'><button class='btn btn2'>Send “We are back” broadcast</button></form></div>"
+ return apage(uid,"Maintenance","dashboard",h)
+@web.route("/admin/maintenance/back",methods=["POST"])
+def admin_maint_back():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ bc_create("✅ We are back!","DLEO PLUG is open again. You can buy and fund your wallet now. Thank you for waiting 💛","Open DLEO PLUG","/","both",request.form.get("nonce")or secrets.token_hex(8))
+ return redirect("/admin/broadcast?sent=1")
+# ---------- Admin: Backup / Export ----------
+EXPORT_KINDS={"users":"👥 Users","orders":"🛍️ Orders","transactions":"💳 Transactions","vendors":"🏪 Vendors","payouts":"💸 Payouts"}
+@web.route("/admin/export")
+def admin_export():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ f0=esc(request.args.get("from",""));t0=esc(request.args.get("to",""))
+ h=f"<h1>Backup / Export 🗄️</h1><p class=sub>Download CSV files. Passwords, API keys and tokens are never included. Log login details and OTP codes are left out too.</p><div class=card><form id=exf><div class=filters><div><label>From</label><input type=date name=from value='{f0}'></div><div><label>To</label><input type=date name=to value='{t0}'></div></div><p class=muted>Leave dates empty to download everything. Users have no sign-up date, so the users file is always complete.</p></form>"
+ for k,lab in EXPORT_KINDS.items():h+=f"<button type=button class=sbtn onclick=\"var f=new FormData(document.getElementById('exf'));location.href='/admin/export/{k}.csv?'+new URLSearchParams(f).toString()\">⬇️ {lab}</button>"
+ return apage(uid,"Backup / Export","dashboard",h+"</div>")
+@web.route("/admin/export/<kind>.csv")
+def admin_export_csv(kind):
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ if kind not in EXPORT_KINDS:return redirect("/admin/export")
+ f0=request.args.get("from","");t0=request.args.get("to","")
+ f0=f0 if re.fullmatch(r"\d{4}-\d{2}-\d{2}",f0)else"";t0=t0 if re.fullmatch(r"\d{4}-\d{2}-\d{2}",t0)else""
+ def dc(col):
+  s="";a=[]
+  if f0:s+=f" AND LEFT(COALESCE({col},''),10)>=%s";a.append(f0)
+  if t0:s+=f" AND LEFT(COALESCE({col},''),10)<=%s";a.append(t0)
+  return s,tuple(a)
+ rows=[]
+ if kind=="users":
+  head=["user_id","username","email","balance","spent","referred_by","referral_bonus_paid","banned","restricted","restrict_until"]
+  rows=q("SELECT user_id,username,email,balance,spent,ref_by,ref_paid,banned,restricted,restrict_until FROM users ORDER BY user_id")or[]
+ elif kind=="orders":
+  head=["type","order_id","user_id","username","item","quantity","price","status","date","source","phone_or_link"]
+  s,a=dc("s.sold_at");rows+=[("log",)+tuple(r)for r in(q("SELECT COALESCE(NULLIF(s.external_id,''),s.id::text),s.buyer_id,u.username,COALESCE(p.category||' | '||p.title,s.api_category||' | '||s.api_title,s.api_title),1,COALESCE(s.sold_price,p.price),s.status,s.sold_at,COALESCE(s.source,'store'),'' FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.status NOT IN('available','paused')"+s+" ORDER BY s.id",a)or[])]
+  s,a=dc("n.created_at");rows+=[("number",)+tuple(r)for r in(q("SELECT n.external_id,n.user_id,u.username,n.number_title,1,n.price,n.status,n.created_at,'numbers',n.phone FROM number_orders n LEFT JOIN users u ON u.user_id=n.user_id WHERE TRUE"+s+" ORDER BY n.id",a)or[])]
+  s,a=dc("b.created_at");rows+=[("boost",)+tuple(r)for r in(q("SELECT b.external_id,b.user_id,u.username,b.title,b.qty,b.price,b.status,b.created_at,'boost',b.link FROM boost_orders b LEFT JOIN users u ON u.user_id=b.user_id WHERE TRUE"+s+" ORDER BY b.id",a)or[])]
+ elif kind=="transactions":
+  head=["source","id","user_id","username","amount","type","note","status","date"]
+  s,a=dc("t.created_at");rows+=[("wallet",)+tuple(r)for r in(q("SELECT t.id,t.user_id,u.username,t.amount,t.type,t.note,'done',t.created_at FROM transactions t LEFT JOIN users u ON u.user_id=t.user_id WHERE TRUE"+s+" ORDER BY t.id",a)or[])]
+  s,a=dc("p.created_at");rows+=[("funding",)+tuple(r)for r in(q("SELECT p.ref,p.user_id,u.username,p.amount,'funding','Paystack',p.status,p.created_at FROM payments p LEFT JOIN users u ON u.user_id=p.user_id WHERE TRUE"+s+" ORDER BY p.created_at",a)or[])]
+ elif kind=="vendors":
+  head=["user_id","username","status","role","full_name","whatsapp_number","calling_number","bank_name","account_number","account_name"]
+  rows=q("SELECT user_id,username,status,role,full_name,whatsapp_number,calling_number,bank_name,account_number,account_name FROM vendors ORDER BY user_id")or[]
+ else:
+  head=["payout_id","owner_id","role","order_details","sale_price","percent","amount","status","due_at","bank_details","created_at"]
+  s,a=dc("created_at");rows=q("SELECT id,owner_id,role,order_details,sale_price,percent,amount,status,due_at,bank_details,created_at FROM payouts WHERE TRUE"+s+" ORDER BY id",a)or[]
+ def cell(v):
+  v=""if v is None else str(v)
+  return"'"+v if v[:1]in("=","+","@","\t","\r")or(v[:1]=="-"and not re.fullmatch(r"-?\d+(\.\d+)?",v))else v
+ out=io.StringIO();w=csv.writer(out);w.writerow(head)
+ for r in rows:w.writerow([cell(x)for x in r])
+ fn=f"dleoplug-{kind}-{(f0 or 'all')}-{(t0 or datetime.now(WAT).strftime('%Y-%m-%d'))}.csv"
+ return Response("\ufeff"+out.getvalue(),mimetype="text/csv",headers={"Content-Disposition":f"attachment; filename={fn}","Cache-Control":"no-store"})
+# ---------- Admin: Announcement ----------
+@web.route("/admin/announcement",methods=["GET","POST"])
+def admin_ann():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ cur=ann();err=""
+ if request.method=="POST":
+  f=request.form;title=f.get("title","").strip()[:120];text=f.get("text","").strip()[:2000];btn=f.get("btn","").strip()[:40];link=clean_link(f.get("link",""))
+  img=cur["IMG"];sig=sget("ANN_IMGSIG","");fl=request.files.get("imgfile");iu=f.get("img","").strip()
+  if f.get("rmimg"):img=""
+  elif fl and fl.filename:
+   data=fl.read(2500001)
+   if len(data)>2500000 or not(fl.mimetype or"").startswith("image/"):err="Image must be a picture under 2.5 MB."
+   else:
+    q("INSERT INTO ann_images(id,mime,data)VALUES('current',%s,%s)ON CONFLICT(id)DO UPDATE SET mime=EXCLUDED.mime,data=EXCLUDED.data",(fl.mimetype,data))
+    sig=hashlib.sha1(data).hexdigest();sset("ANN_IMGSIG",sig);img="upload"
+  elif iu:img=iu if iu.startswith(("https://","http://"))else img
+  if btn and not link:err="Add a button link (https://... or /page) or leave the button text empty."
+  if not(title or text):err="Write a title or details."
+  if not err:
+   aid=hashlib.sha1(f"{title}|{text}|{img}|{sig if img=='upload'else''}|{btn}|{link}".encode()).hexdigest()[:12]
+   for k,v in(("ON","1"if f.get("on")else"0"),("ID",aid),("TITLE",title),("TEXT",text),("IMG",img),("BTN",btn),("LINK",link),("EXP",parse_local(f.get("exp","")))):sset("ANN_"+k,v)
+   return redirect("/admin/announcement?saved=1")
+  cur=dict(cur,TITLE=title,TEXT=text,BTN=btn,LINK=link)
+ a=cur;st={k:n for k,n in(q("SELECT kind,n FROM ann_stats WHERE ann_id=%s",(a["ID"],))or[])}if a["ID"]else{}
+ badge=("<span class='badge b-ok'>ON • showing</span>"if a["active"]else"<span class='badge b-info'>Expired</span>"if a["expired"]else"<span class='badge b-info'>OFF</span>")
+ sent=sget("ANN_TG_SENT","")==a["ID"]and a["ID"]
+ h=f"<h1>Announcement 📣</h1><p class=sub>Popup shows once each time someone opens the website/app. Closing hides it until they come back again.</p>"+(f"<div class='card awarn'>⚠️ {esc(err)}</div>"if err else"")
+ h+=f"<div class=card>{badge}<form method=post enctype=multipart/form-data><label style='display:flex;gap:8px;align-items:center'><input type=checkbox name=on value=1 style='width:22px;height:22px;margin:0'{' checked'if a['ON']=='1'else''}> Show popup (ON)</label><label>Title</label><input id=at name=title maxlength=120 value='{esc(a['TITLE'])}'><label>Details / text</label><textarea id=ax name=text rows=5 maxlength=2000>{esc(a['TEXT'])}</textarea><label>Image (optional): upload</label><input type=file name=imgfile accept='image/*' id=af><label>or image link</label><input id=ai name=img placeholder='https://...' value='{esc(a['IMG']if a['IMG']!='upload'else'')}'>"+(f"<label style='display:flex;gap:8px;align-items:center'><input type=checkbox name=rmimg value=1 style='width:22px;height:22px;margin:0'> Remove current image</label>"if a["IMG"]else"")+f"<label>Button text (optional)</label><input id=ab name=btn maxlength=40 value='{esc(a['BTN'])}' placeholder='e.g. Buy now'><label>Button link</label><input id=al name=link value='{esc(a['LINK'])}' placeholder='https://... or /numbers'><label>Expiry (optional, Nigeria time)</label><input type=datetime-local name=exp value='{esc(to_local_input(a['EXP']))}'><button class=btn>Save Announcement</button></form></div>"
+ h+=f"<div class=sec>Live preview</div><div style='position:relative;background:#09090d;border:1px dashed #2a2a35;border-radius:18px;padding:18px'><div id=apv></div></div><script>(function(){{var CUR='{esc(a['img_url'])}';function v(i){{return document.getElementById(i).value}}var fileUrl='';document.getElementById('af').addEventListener('change',function(){{var f=this.files[0];fileUrl=f?URL.createObjectURL(f):'';r()}});function r(){{var c=document.createElement('div');c.className='anncard';var x=document.createElement('button');x.type='button';x.className='annx';x.innerHTML='&times;';c.appendChild(x);var im=fileUrl||v('ai')||CUR;if(im){{var g=document.createElement('img');g.className='annimg';g.src=im;c.appendChild(g)}}var h=document.createElement('h2');h.textContent=v('at');c.appendChild(h);var t=document.createElement('div');t.className='anntxt';t.textContent=v('ax');c.appendChild(t);if(v('ab')){{var b=document.createElement('a');b.className='btn';b.textContent=v('ab');b.href='javascript:void(0)';c.appendChild(b)}}var p=document.getElementById('apv');p.innerHTML='';p.appendChild(c)}}['at','ax','ai','ab','al'].forEach(function(i){{document.getElementById(i).addEventListener('input',r)}});r()}})()</script>"
+ h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Telegram</h3><p class=muted>Sends the same title, text, image and button to every bot user once (plus phone notifications). New users also get it on their first /start while it is ON.</p>"+(f"<p class=ok>✅ Already sent for this announcement.</p>"if sent else f"<form method=post action='/admin/announcement/telegram' onsubmit=\"if(!confirm('Send to all Telegram users now?'))return false;this.querySelector('button').disabled=true\"><button class='btn'{'' if a['active'] else ' disabled'}>📤 Send to Telegram (once)</button></form>"+(""if a["active"]else"<p class=muted>Turn the announcement ON first.</p>"))+"</div>"
+ h+=f"<div class=sec>Stats (this announcement)</div><div class=stats><div class=stat><small>Website views</small><b>{st.get('view',0):,}</b></div><div class=stat><small>Button clicks</small><b>{st.get('click',0):,}</b></div><div class=stat><small>Closed</small><b>{st.get('close',0):,}</b></div><div class=stat><small>TG sent</small><b>{st.get('tg_sent',0):,}</b></div></div><div class=stats style='grid-template-columns:1fr 1fr'><div class=stat><small>TG failed</small><b>{st.get('tg_fail',0):,}</b></div><div class=stat><small>TG button clicks</small><b>{st.get('tg_click',0):,}</b></div></div>"
+ return apage(uid,"Announcement","dashboard",h)
+@web.route("/admin/announcement/telegram",methods=["POST"])
+def admin_ann_tg():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ a=ann()
+ if a["active"]and q("INSERT INTO settings(key,value)VALUES('ANN_TG_SENT',%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value WHERE settings.value IS DISTINCT FROM EXCLUDED.value RETURNING key",(a["ID"],),1):bg(ann_tg_all,a["ID"])
+ return redirect("/admin/announcement?saved=1")
+# ---------- Admin: Restock ----------
+@web.route("/admin/restock",methods=["GET","POST"])
+def admin_restock():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ if request.method=="POST":
+  for k,(_,_,_,key,_)in RESTOCK.items():
+   v=_num(request.form.get(key,""))
+   if v is not None and v>=0:sset(key,f"{v:g}")
+  return redirect("/admin/restock?saved=1")
+ b=prov_balances()
+ h="<h1>Restock Alerts 🔔</h1><p class=sub>When a balance goes UP past its threshold, everybody gets one generic alert (Telegram + website + phone). No spam: it waits until the balance drops below and crosses up again. Users never see provider names.</p><div class=card><form method=post>"
+ for k,(msg,_,_,key,lab)in RESTOCK.items():
+  cur=b.get(k);st=sget("RESTOCK_STATE_"+k,"")
+  h+=f"<label>{esc(lab)} threshold</label><input name={key} value='{setting(key):g}' inputmode=decimal><p class=muted>Now: {('—' if cur is None else (('₦' if k=='sujan' else '$')+format(cur,',.2f')))} • {'above (alert sent)' if st=='1' else 'below (waiting)' if st=='0' else 'not checked yet'} • Users see: “{esc(msg)}”</p>"
+ h+="<button class=btn>Save thresholds</button></form></div><div class=card style='margin-top:12px'><h3 style='margin-top:0'>Send Restock Alert now</h3>"
+ for k,(msg,_,_,_,_)in RESTOCK.items():h+=f"<form method=post action='/admin/restock/send/{k}' onsubmit=\"if(!confirm('Send “{esc(msg)}” to everybody?'))return false;this.querySelector('button').disabled=true\"><button class=sbtn>📢 {esc(msg)}</button></form>"
+ return apage(uid,"Restock","dashboard",h+"</div>")
+@web.route("/admin/restock/send/<k>",methods=["POST"])
+def admin_restock_send(k):
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ if k in RESTOCK and time.time()-_ts(sget("RESTOCK_MANUAL_"+k,""))>60:sset("RESTOCK_MANUAL_"+k,now());restock_send(k)
+ return redirect("/admin/restock?saved=1")
 def main():
  if not DB:print("WARNING: env DATABASE_URL is MISSING - the bot and website cannot load data.",flush=True)
- try:init();support_init()
+ try:init();support_init();init2()
  except Exception as e:print("DB INIT FAILED",repr(e),flush=True)
  threading.Thread(target=lambda:web.run(host="0.0.0.0",port=int(os.getenv("PORT","10000"))),daemon=True).start()
- threading.Thread(target=low_loop,daemon=True).start();threading.Thread(target=payout_loop,daemon=True).start()
+ threading.Thread(target=low_loop,daemon=True).start();threading.Thread(target=payout_loop,daemon=True).start();threading.Thread(target=pay_loop,daemon=True).start();threading.Thread(target=monitor_loop,daemon=True).start()
  threading.Thread(target=countries,daemon=True).start();threading.Thread(target=services,daemon=True).start();threading.Thread(target=suj_test_print,daemon=True).start()
  if not TOKEN:
   print("WARNING: env BOT_TOKEN is MISSING - Telegram bot is off, website keeps running.",flush=True)

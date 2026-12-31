@@ -391,56 +391,118 @@ def suj_get(pid):return next((p for p in suj_list()if p["id"]==str(pid)),None)
 def sstock(p):return"Available"if p["stock"]is None else str(p["stock"])
 SECRET_W=("password","passwd","pass","pwd","credential","login","secret","token","otp","2fa","twofa","totp","cookie","recovery","backup","pin","private","seed","key","content","details","email_pass","email","mail","username","user_name")
 def _secret(k):k=str(k).lower();return any(w in k for w in SECRET_W)
+MASK_W=("password","passwd","pass","pwd","login","secret","token","cookie","credential","otp","2fa","totp","session","auth","apikey","api_key","recovery","backup_code")
+def suj_mask(o,dep=0):
+ """Copy of an API answer with password/login/secret/token/cookie values hidden. Never contains the API key."""
+ if dep>8:return"…"
+ if isinstance(o,dict):return{k:("••••••"if any(w in str(k).lower()for w in MASK_W)and v not in(None,"")else suj_mask(v,dep+1))for k,v in o.items()}
+ if isinstance(o,list):return[suj_mask(x,dep+1)for x in o[:50]]
+ if isinstance(o,str)and SUJK and SUJK in o:return o.replace(SUJK,"••••••")
+ return o
+def _pkey(k):
+ k=str(k).replace("_"," ").strip().title()
+ return{"Profile Url":"Profile Link","Url":"Link","Profile Link Url":"Profile Link"}.get(k,k)
+def suj_stock_rows(d):
+ """Find the stock rows. Sujan docs: {"data":{"available_stock":2,"options":[{"id":1045,"public_data":"...","preview":{...}}]}}"""
+ for o in((d.get("data")if isinstance(d,dict)else None),d):
+  if isinstance(o,list):return o
+  if isinstance(o,dict):
+   for k in("options","previews","preview_options","public_previews","accounts","items","stocks","stock","available_accounts","inventory","inventory_items","available","list","records","data"):
+    if isinstance(o.get(k),list):return o[k]
+ return[]
+def suj_stock_count(d):
+ for o in((d.get("data")if isinstance(d,dict)else None),d):
+  if isinstance(o,dict):
+   v=_num(_pick(o,"available_stock","stock_count","available","count","stock"))
+   if v is not None:return int(v)
+ return None
+def suj_parse_stock(d):
+ """[(stock_id,label,preview_text)] - public preview only, never login details."""
+ out=[]
+ for i,a in enumerate(suj_stock_rows(d),1):
+  if isinstance(a,(str,int)):out.append((str(a),f"Stock #{i}",""));continue
+  if not isinstance(a,dict):continue
+  st=str(_pick(a,"status","state")or"").lower()
+  if st and st not in("available","active","in_stock","instock","unsold","ready","open"):continue
+  aid=_pick(a,"id","inventory_item_id","account_id","stock_id","item_id","preview_id","uuid")
+  if aid is None:continue
+  lab=_pick(a,"label","title","name","display_id")
+  if isinstance(lab,dict):lab=_pick(lab,"name","title")
+  lines=[];seen=set()
+  def add(k,v):
+   v=str(v).strip()
+   if not v or v.lower() in seen:return
+   seen.add(v.lower());lines.append(f"{_pkey(k)}: {v}"if k else v)
+  for pk in("preview","attributes","meta","info","public_preview"):
+   pv=a.get(pk)
+   if isinstance(pv,dict):
+    for k,v in pv.items():
+     if v in(None,"")or isinstance(v,(dict,list))or _secret(k):continue
+     add(k,v)
+   elif isinstance(pv,list):
+    for v in pv:
+     if isinstance(v,(str,int,float)):add("",v)
+   elif pv not in(None,""):add("",pv)
+  pdx=a.get("public_data")
+  if isinstance(pdx,dict):
+   for k,v in pdx.items():
+    if v not in(None,"")and not isinstance(v,(dict,list))and not _secret(k):add(k,v)
+  elif pdx not in(None,""):
+   for seg in str(pdx).split("|"):
+    seg=seg.strip()
+    if not seg:continue
+    k,_,v=seg.partition(":")
+    val=(v if _ else seg).strip()
+    if val.lower() in seen:continue
+    if _ and not _secret(k):add(k.strip(),val)
+    elif not _:add("",seg)
+  skip={"id","inventory_item_id","account_id","stock_id","item_id","preview_id","uuid","label","title","name","display_id","status","state","product_id","created_at","updated_at","price_minor","currency","preview","attributes","meta","info","public_preview","public_data"}
+  for k,v in a.items():
+   if k in skip or _secret(k)or v in(None,"")or isinstance(v,(dict,list,bool)):continue
+   add(k,v)
+  out.append((str(aid)[:80],str(lab or f"Stock #{i}")[:120],"\n".join(lines)[:1500]))
+ return out
 def suj_stock(pid):
- """Public preview options for one Sujan product (GET /products/{id}/stock). Returns [(account_id,label,preview_text)]. Never returns login details."""
+ """Public preview options for one Sujan product (GET /products/{id}/stock). Returns [(stock_id,label,preview_text)]. Never returns login details."""
  def f():
   if not SUJK:return[]
   c,d=suj_raw(f"/products/{pid}/stock")
-  if c!=200:print("SUJAN STOCK HTTP",c,str(d)[:300],flush=True);return[]
-  lst=[]
-  for o in((d.get("data")if isinstance(d,dict)else None),d):
-   if isinstance(o,list):lst=o
-   elif isinstance(o,dict):
-    for k in("previews","preview_options","public_previews","options","accounts","items","stocks","stock","available_accounts","available","list","records","data"):
-     if isinstance(o.get(k),list):lst=o[k];break
-   if lst:break
-  out=[]
-  for i,a in enumerate(lst,1):
-   if isinstance(a,(str,int)):out.append((str(a),f"#{a}",""));continue
-   if not isinstance(a,dict):continue
-   st=str(_pick(a,"status","state")or"").lower()
-   if st and st not in("available","active","in_stock","instock","unsold","ready","open"):continue
-   aid=_pick(a,"id","account_id","stock_id","item_id","preview_id","uuid")
-   if aid is None:continue
-   lab=_pick(a,"label","title","name","display_id","code","reference","sku","ref")or f"Account {i}"
-   if isinstance(lab,dict):lab=_pick(lab,"name","title")or f"Account {i}"
-   used={"id","account_id","stock_id","item_id","preview_id","uuid","label","title","name","display_id","code","reference","sku","ref","status","state","product_id","created_at","updated_at","price_minor","currency"}
-   ex=[]
-   for pk in("preview","public_preview","public_data","public","meta","attributes","info"):
-    pv=a.get(pk);used.add(pk)
-    if isinstance(pv,dict):ex+=[f"{str(k).replace('_',' ').title()}: {v}"for k,v in pv.items()if not _secret(k)and v not in(None,"")and not isinstance(v,(dict,list))]
-    elif isinstance(pv,list):ex+=[str(v)for v in pv if isinstance(v,(str,int,float))]
-    elif pv not in(None,""):ex.append(str(pv))
-   for k,v in a.items():
-    if k in used or _secret(k)or v in(None,"")or isinstance(v,(dict,list,bool)):continue
-    ex.append(f"{str(k).replace('_',' ').title()}: {v}")
-   out.append((str(aid)[:80],str(lab)[:120],"\n".join(ex)[:700]))
-  if lst and not out:print("SUJAN STOCK: got",len(lst),"rows but none parsed. First:",str(lst[0])[:200]if not isinstance(lst[0],dict)else list(lst[0].keys())[:20],flush=True)
+  if c!=200:print("SUJAN STOCK HTTP",c,str(suj_mask(d))[:300],flush=True);return[]
+  out=suj_parse_stock(d);rows=suj_stock_rows(d)
+  if rows and not out:print("SUJAN STOCK: got",len(rows),"rows but none parsed. First keys:",list(rows[0].keys())[:20]if isinstance(rows[0],dict)else type(rows[0]).__name__,flush=True)
   return out
  return cached(f"suj_stock:{pid}",f,45,stale=True)
-def suj_pick_field():
- def f():
-  r=q("SELECT value FROM settings WHERE key='SUJAN_PICK_FIELD'",(),1)
-  return(r[0]or"").strip()if r and r[0]and r[0].strip()else"account_ids"
- return cached("suj_pick_field",f,60)
+SUJ_PICK_FIELD="inventory_item_ids"  # Sujan docs: POST /orders {"product_id":12,"inventory_item_ids":[1045,1046]}
+def suj_pick_field():return SUJ_PICK_FIELD  # fixed in code; any old saved setting is ignored
+URL_RE=re.compile(r"(https?://[^\s<>'\"]+)")
+def linkify(t):
+ """Escape text, make links clickable (new tab). Clicking a link never selects/deselects the stock."""
+ return URL_RE.sub(lambda m:f"<a href='{m.group(1)}' target=_blank rel='noopener noreferrer' class=plink onclick='event.stopPropagation()'>{m.group(1)}</a>",esc(t))
+PICK_JS="""<script>
+function pkN(){return document.querySelectorAll('.pick input[name=sel]:checked').length}
+function pkT(){var n=pkN();document.querySelectorAll('.pick').forEach(function(e){e.classList.toggle('on',e.querySelector('input').checked)});document.getElementById('pkn').innerText=n;document.getElementById('pkt').innerText='\u20a6'+(n*PKP).toLocaleString();var b=document.getElementById('pkb');b.disabled=!n;b.innerText=n?'Checkout ('+n+')':'Select a log'}
+function pkC(e,el){if(e.target.closest('a'))return;var i=el.querySelector('input');if(e.target!==i)i.checked=!i.checked;pkT()}
+function pkAll(on){document.querySelectorAll('.pick').forEach(function(e){if(e.style.display!='none')e.querySelector('input').checked=!!on});pkT()}
+function pkGo(f){var n=pkN();if(!n)return false;if(f.dataset.busy)return false;if(!confirm('Buy '+n+' for \u20a6'+(n*PKP).toLocaleString()+'?'))return false;f.dataset.busy=1;var b=document.getElementById('pkb');b.classList.add('busy');b.innerText='Processing...';return true}
+document.addEventListener('DOMContentLoaded',pkT);
+</script>"""
 def pick_html(action,opts,price):
- """Stock picker: buyer sees previews, ticks one or many, sees the total, checks out. Login details only after payment."""
- h=f"<form method=post action='{action}' onsubmit='return pkGo()'><h3>Choose your stock</h3><p class=muted>Tick one or more. You see the preview now. Login details show only after payment.</p><input placeholder='Search stock...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.pick').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(v)?'':'none')\"><div style='display:flex;gap:8px;margin:8px 0'><button type=button class='btn btn2' style='margin:0' onclick='pkAll(1)'>Select All</button><button type=button class='btn btn2' style='margin:0' onclick='pkAll(0)'>Clear</button></div>"
- for i,t,x in opts:
-  ex=f"<div class=muted style='white-space:pre-wrap;margin-top:4px;font-size:13px'>{esc(x)}</div>"if x else""
-  h+=f"<label class='card pick' style='display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer'><input type=checkbox name=sel value='{esc(i)}' onchange='pkT()' style='width:22px;height:22px;flex:none;margin:2px 0 0;accent-color:#ffd54a'><div style='flex:1;min-width:0;word-break:break-word'><b>{esc(t)}</b>{ex}</div><span style='color:#ffd54a;font-size:12px;flex:none'>● Available</span></label>"
- h+=f"<div style='position:sticky;bottom:84px;background:#14141b;border:1px solid #2a2a33;border-radius:16px;padding:12px;margin-top:10px;z-index:5'><div style='display:flex;justify-content:space-between;align-items:center'><span class=muted>Selected: <b id=pkn>0</b></span><b>Total: <span id=pkt style='color:#ffd54a'>₦0</span></b></div><button class=btn id=pkb disabled>Checkout</button></div></form><script>var PKP={int(price)};function pkN(){{return document.querySelectorAll('input[name=sel]:checked').length}}function pkT(){{var n=pkN();document.getElementById('pkn').innerText=n;document.getElementById('pkt').innerText='₦'+(n*PKP).toLocaleString();var b=document.getElementById('pkb');b.disabled=!n;b.innerText=n?'Checkout ('+n+')':'Checkout'}}function pkAll(on){{document.querySelectorAll('.pick').forEach(function(e){{if(e.style.display!='none')e.querySelector('input').checked=!!on}});pkT()}}function pkGo(){{var n=pkN();if(!n)return false;if(!confirm('Buy '+n+' for ₦'+(n*PKP).toLocaleString()+'?'))return false;var b=document.getElementById('pkb');setTimeout(function(){{b.disabled=true;b.innerText='Processing...'}},0);return true}}</script>"
+ """Stock picker: the next available log is already selected. Buyer can change it or add more; total updates. Login details only after payment."""
+ h=f"<form method=post action='{action}' onsubmit='return pkGo(this)' data-own=1><h3>Choose your log</h3><p class=muted>The next available log is already selected for you. Tap another to change, or tap more to buy several. Login details show only after payment.</p>"
+ if len(opts)>3:h+="<input placeholder='Search stock...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.pick').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(v)?'':'none')\"><div style='display:flex;gap:8px;margin:8px 0'><button type=button class='btn btn2' style='margin:0' onclick='pkAll(1)'>Select All</button><button type=button class='btn btn2' style='margin:0' onclick='pkAll(0)'>Clear</button></div>"
+ for n,(i,t,x) in enumerate(opts):
+  ex=f"<div class=pdet>{linkify(x)}</div>"if x else"<div class=pdet>No public preview for this log.</div>"
+  first=n==0
+  h+=f"<div class='card pick{' on'if first else''}' onclick='pkC(event,this)'><input type=checkbox name=sel value='{esc(i)}'{' checked'if first else''} onclick='event.stopPropagation();pkT()'><div class=pbody><div class=prow><b>{esc(t)}</b>{'<span class=pnext>Next available</span>'if first else'<span class=pav>Available</span>'}</div>{ex}</div></div>"
+ h+=f"<div class=pbar><div class=row><span class=muted>Selected: <b id=pkn>1</b></span><b>Total: <span id=pkt class=price style='font-size:17px'>₦{int(price):,}</span></b></div><button class=btn id=pkb>Checkout (1)</button></div></form><script>var PKP={int(price)};</script>{PICK_JS}"
  return h
+def qty_html(action,price,maxq=None):
+ """Fallback when previews cannot be loaded: buyer picks a quantity, the next logs are delivered."""
+ mx=max(1,min(int(maxq)if maxq else 20,50))
+ return(f"<form method=post action='{action}' data-own=1 onsubmit=\"var n=+this.qty.value||1;if(this.dataset.busy)return false;if(!confirm('Buy '+n+' for ₦'+(n*{int(price)}).toLocaleString()+'?'))return false;this.dataset.busy=1;var b=this.querySelector('.btn');b.classList.add('busy');b.innerText='Processing...';return true\">"
+  f"<h3>Quantity</h3><p class=muted>You get the next available log(s).</p><div class=qrow><button type=button class='btn btn2 qb' onclick=\"var i=this.form.qty;i.value=Math.max(1,(+i.value||1)-1);qT(this.form)\">−</button><input name=qty type=number min=1 max={mx} value=1 inputmode=numeric oninput='qT(this.form)'><button type=button class='btn btn2 qb' onclick=\"var i=this.form.qty;i.value=Math.min({mx},(+i.value||1)+1);qT(this.form)\">+</button></div>"
+  f"<div class=row><span class=muted>Max {mx}</span><b>Total: <span class=price style='font-size:17px' data-qt>₦{int(price):,}</span></b></div><button class=btn>Buy Now</button></form>"
+  f"<script>function qT(f){{var n=Math.max(1,Math.min({mx},+f.qty.value||1));f.querySelector('[data-qt]').innerText='₦'+(n*{int(price)}).toLocaleString()}}</script>")
 def suj_extract(d):
  ks=("credentials","credential","accounts","account","logs","log","login_details","details","login","content")
  def walk(o,dep=0):
@@ -462,9 +524,12 @@ def suj_extract(d):
   if isinstance(v,dict):return"\n".join(f"{k}: {txt(x)}"for k,x in v.items())
   return str(v)
  v=walk(d);return txt(v).strip()if v is not None else""
-def suj_buy(uid,pid,uname="",sel=None,exact=True):
- """Buy API log(s). sel = Sujan account ids the buyer picked (website). Returns (ok,message,details,product,order_id)."""
- sel=[str(x).strip()[:80]for x in(sel or[])if str(x).strip()][:50];n=max(1,len(sel))
+def suj_buy(uid,pid,uname="",sel=None,exact=True,qty=1):
+ """Buy API log(s). sel = exact Sujan stock ids the buyer picked (sent as inventory_item_ids). qty = quantity when no stock was picked. Returns (ok,message,details,product,order_id)."""
+ sel=list(dict.fromkeys(str(x).strip()[:80]for x in(sel or[])if str(x).strip()))[:50]
+ try:qty=max(1,min(int(qty or 1),50))
+ except Exception:qty=1
+ n=len(sel)if sel else qty
  if not SUJK:return False,"❌ Log not available.",None,None,None
  key=f"suj:{uid}"
  if key in LOCKS:return False,"⏳ Please wait, your last order is still processing.",None,None,None
@@ -484,11 +549,12 @@ def suj_buy(uid,pid,uname="",sel=None,exact=True):
   oid=q("INSERT INTO log_stock(product_id,details,status,buyer_id,sold_price,sold_at,source,api_product_id,api_title,api_category,api_cost)VALUES(NULL,'','processing',%s,%s,to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),'sujan',%s,%s,%s,%s)RETURNING id",(uid,price,p["id"],p["title"],p["cat"],p["cost"]),1)[0]
   sid=super_id()
   try:
-   body={"product_id":int(p["id"])if p["id"].isdigit()else p["id"],"quantity":n}
-   if sel:body[suj_pick_field()]=[int(x)if x.isdigit()else x for x in sel]  # specific accounts the buyer picked
+   body={"product_id":int(p["id"])if p["id"].isdigit()else p["id"]}
+   if sel:body[SUJ_PICK_FIELD]=[int(x)if x.isdigit()else x for x in sel]  # the exact logs the buyer picked
+   else:body["quantity"]=n
    r=requests.post(f"{SUJ}/orders",headers=SUJH,json=body,timeout=60)
    if sel and not exact and r.status_code in(400,404,409,422):  # bot "next stock": that one just sold -> any available one
-    body.pop(suj_pick_field(),None);r=requests.post(f"{SUJ}/orders",headers=SUJH,json=body,timeout=60)
+    body.pop(SUJ_PICK_FIELD,None);body["quantity"]=n;r=requests.post(f"{SUJ}/orders",headers=SUJH,json=body,timeout=60)
    try:d=r.json()
    except:d={"raw":r.text[:3000]}
   except Exception as e:
@@ -515,6 +581,7 @@ def suj_buy(uid,pid,uname="",sel=None,exact=True):
    low=any(w in m.lower()for w in("balance","insufficient","fund"))
    if sid:send(sid,f"❌ SUJAN ORDER FAILED (buyer refunded)\nOrder ID: {ext or 'none (internal '+str(oid)+')'}\n{p['cat']} | {p['title']}\nHTTP {r.status_code}: {m[:300]}")
    if low:CACHE.pop("suj_bal",None);suj_low(suj_balance())
+   if sel and not low and r.status_code in(400,404,409,422):return False,"❌ That log was just bought by someone else. You were refunded. Open the log again to get the next one.",None,p,None
    return False,"Not available now, try again later",None,p,None
   if not det:det="Order placed ✅\n"+json.dumps(d.get("data",d)if isinstance(d,dict)else d,ensure_ascii=False,indent=1)[:3500]
   q("UPDATE log_stock SET status='sold',details=%s,api_response=%s,external_id=%s WHERE id=%s",(det,raw,str(ext or""),oid))
@@ -920,14 +987,16 @@ async def cb(up,ctx):
   x=await asyncio.to_thread(suj_get,d.split(":",1)[1])
   if not x or x["stock"]==0:await qq.edit_message_text("❌ Log not available or out of stock.",reply_markup=M(nav("logs:0")));return
   ds=(x["desc"][:600]+"\n\n")if x["desc"]else""
-  opts=await asyncio.to_thread(suj_stock,x["id"]);cb=f"sconfirm:{x['id']}";nx=""
+  try:opts=await asyncio.to_thread(suj_stock,x["id"])
+  except Exception as e:print("SUJAN STOCK BOT",repr(e),flush=True);opts=[]
+  cb=f"sconfirm:{x['id']}";nx=""
   if opts:
-   a=opts[0];nx=f"📋 Next available stock:\n{a[1]}\n{a[2][:500]}\n\n"if a[2]else f"📋 Next available stock: {a[1]}\n\n"
+   a=opts[0];nx=f"📋 Your log (next available):\n{a[1]}\n{a[2][:1500]}\n\n"if a[2]else f"📋 Your log (next available): {a[1]}\n\n"
    if len(f"sconfirm:{x['id']}:{a[0]}".encode())<=64:cb=f"sconfirm:{x['id']}:{a[0]}"
   await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {x['cat']}\nTitle: {x['title']}\nPrice: ₦{x['price']:,}\nStock: {sstock(x)}\nYour balance: ₦{bal(u.id)[0]:,}\n\n{ds}{nx}⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=cb)],[B("⬅️ Back",callback_data=catcb(x["cat"]))]]))
  elif d.startswith("sconfirm:"):
   await qq.edit_message_text("⏳ Processing your order...")
-  _p=d.split(":",2);ok,m,det,x,oid=await asyncio.to_thread(suj_buy,u.id,_p[1],u.username or"",[_p[2]]if len(_p)>2 else None,False)
+  _p=d.split(":",2);ok,m,det,x,oid=await asyncio.to_thread(suj_buy,u.id,_p[1],u.username or"",[_p[2]]if len(_p)>2 else None,True)
   if ok:
    t=f"✅ Log Purchased\n\nOrder ID: {oid}\n{x['cat']} | {x['title']}\nPrice: ₦{x['price']:,}\n\nDetails:\n{det}"
    if len(t)>4000:
@@ -940,20 +1009,21 @@ async def cb(up,ctx):
  elif d.startswith("buylog:"):
   pid=int(d.split(":")[1]);r=q("SELECT p.category,p.title,p.price,COUNT(s.id)FROM log_products p LEFT JOIN log_stock s ON s.product_id=p.id AND s.status='available'AND s.details IS NOT NULL AND s.details<>'' AND s.details<>'None' WHERE p.id=%s AND p.vendor_id IS NOT NULL GROUP BY p.id",(pid,),1)
   if not r or r[3]<1:await qq.message.reply_text("Log not available");return
-  nx=q("SELECT preview FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1",(pid,),1);nx=f"📋 Next available stock:\n{nx[0][:500]}\n\n"if nx and nx[0]else""
-  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {r[0]}\nTitle: {r[1]}\nPrice: ₦{r[2]:,}\nStock left: {r[3]}\nYour balance: ₦{bal(u.id)[0]:,}\n\n{nx}⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=f"confirmbuy:{pid}")],[B("⬅️ Back",callback_data=catcb(r[0]))]]))
+  nx=q("SELECT id,preview FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1",(pid,),1);nsid=nx[0]if nx else None;nx=f"📋 Your log (next available):\n{nx[1][:1500]}\n\n"if nx and nx[1]else""
+  await qq.edit_message_text(f"🪵 Log Details\n\nCategory: {r[0]}\nTitle: {r[1]}\nPrice: ₦{r[2]:,}\nStock left: {r[3]}\nYour balance: ₦{bal(u.id)[0]:,}\n\n{nx}⚡ Instant delivery • 🔐 Safe Checkout!",reply_markup=M([[B("Buy Now ✅",callback_data=f"confirmbuy:{pid}:{nsid}"if nsid else f"confirmbuy:{pid}")],[B("⬅️ Back",callback_data=catcb(r[0]))]]))
  elif d.startswith("confirmbuy:"):
-  pid=int(d.split(":")[1]);key=f"log:{u.id}:{pid}"
+  _cb=d.split(":");pid=int(_cb[1]);want=int(_cb[2])if len(_cb)>2 and _cb[2].isdigit()else None;key=f"log:{u.id}:{pid}"
   if key in LOCKS:await qq.message.reply_text("Please wait");return
   LOCKS.add(key)
   try:
    r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
    if not r or not r[3]or r[4]!="active"or r[5]!="active":await qq.edit_message_text("❌ Log not available.",reply_markup=M(nav("logs:0")));return
    if bal(u.id)[0]<r[2]:await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M([[B("Add Funds 💰",callback_data="add_funds")]]+nav("logs:0")));return
-   stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(u.id,pid,pid),1)
-   if not stock:await qq.edit_message_text("❌ Out of stock.",reply_markup=M(nav("logs:0")));return
+   if want:stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=%s AND product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' RETURNING id,details",(u.id,pid,want,pid),1)
+   else:stock=q("UPDATE log_stock SET status='sold',buyer_id=%s,sold_at=to_char(NOW(),'YYYY-MM-DD HH24:MI:SS'),sold_price=(SELECT price FROM log_products WHERE id=%s) WHERE id=(SELECT id FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 1) RETURNING id,details",(u.id,pid,pid),1)
+   if not stock:await qq.edit_message_text("❌ That log was just bought by someone else. Open the log again to get the next one."if want else"❌ Out of stock.",reply_markup=M([[B("🔄 Open log again",callback_data=f"buylog:{pid}")]]+nav("logs:0")));return
    if not debit(u.id,r[2],"Log "+str(r[1])):
-    q("UPDATE log_stock SET status='available',buyer_id=NULL WHERE id=%s",(stock[0],));await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M(nav("logs:0")));return
+    q("UPDATE log_stock SET status='available',buyer_id=NULL,sold_at=NULL,sold_price=NULL WHERE id=%s",(stock[0],));await qq.edit_message_text("❌ Insufficient balance.",reply_markup=M(nav("logs:0")));return
    await qq.edit_message_text(f"✅ Log Purchased\n\n{r[0]} | {r[1]}\nPrice: ₦{r[2]:,}\n\nDetails:\n{stock[1]}",reply_markup=M(nav("logs:0")))
    owner=q("SELECT username FROM users WHERE user_id=%s",(r[3],),1)
    if owner and owner[0]and owner[0].lower()==SUPER:await notify(ctx,f"🪵 LOG SALE {r[0]} | {r[1]} ₦{r[2]:,} Buyer @{u.username} ({u.id})")
@@ -1294,6 +1364,8 @@ def web_login():
  return set_login(r[0],unquote(request.cookies.get("dleo_next","")))
 def esc(x):return html.escape(str(x or ""))
 CSS="*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;background:#09090d;color:#fff;margin:0;padding:18px 16px 96px}a{color:inherit;text-decoration:none}.top{display:flex;justify-content:space-between;align-items:center;max-width:760px;margin:auto}.logo{font-size:21px;font-weight:900;letter-spacing:.5px}.logo b{color:#ffd54a}.bal{background:#17171f;border:1px solid #2a2a35;padding:9px 13px;border-radius:999px;font-weight:800;color:#ffd54a}.wrap{max-width:760px;margin:auto}h1{font-size:28px;margin:22px 0 6px}.sub{color:#a7a7b3;margin:0 0 18px}.hero{background:linear-gradient(135deg,#ffd54a,#ffd54a);color:#09090d;border-radius:22px;padding:20px;margin:16px 0}.hero small{font-weight:700;opacity:.75}.hero strong{display:block;font-size:34px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#14141b;border:1px solid #24242f;border-radius:18px;padding:16px}.card h3{margin:8px 0;font-size:16px;line-height:1.35}.muted{color:#a7a7b3;font-size:13px}.price{font-size:19px;font-weight:900;color:#ffd54a}.btn{display:block;width:100%;text-align:center;background:#ffd54a;color:#09090d;border:0;padding:13px;border-radius:13px;font-weight:900;font-size:15px;cursor:pointer;margin-top:12px}.btn2{background:#22222c;color:#fff}.chip{display:inline-block;padding:9px 14px;margin:0 6px 8px 0;background:#17171f;border:1px solid #2a2a35;border-radius:999px;font-weight:700}.chip.on{background:#ffd54a;color:#09090d;border-color:#ffd54a}input,select,textarea{width:100%;background:#14141b;color:#fff;border:1px solid #2a2a35;border-radius:14px;padding:14px;font-size:16px;margin:8px 0}label{font-weight:800;font-size:14px}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.list{display:block;background:#14141b;border:1px solid #24242f;border-radius:16px;padding:15px;margin:10px 0}.tag{font-size:11px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#ffd54a}.ok{color:#ffd54a}.bad{color:#ffffff}pre{white-space:pre-wrap;word-break:break-word;background:#0f0f14;border:1px solid #2a2a35;padding:14px;border-radius:14px}.nav{position:fixed;left:12px;right:12px;bottom:12px;max-width:760px;margin:auto;background:rgba(20,20,27,.96);border:1px solid #2a2a35;border-radius:22px;display:flex;padding:8px;z-index:9}.nav a{flex:1;text-align:center;color:#a7a7b3;font-size:11px;font-weight:800;padding:7px 2px;border-radius:15px}.nav span{display:block;font-size:20px;line-height:1.1}.nav a.on{background:#ffd54a;color:#09090d}@media(max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:10px}.card{padding:13px}}"
+CSS+=".grid{align-items:stretch}.grid>.card{display:flex;flex-direction:column;min-width:0;height:100%}.grid>.card h3{overflow-wrap:anywhere;word-break:break-word}.grid>.card>:last-child{margin-top:auto}.grid>.card>:nth-last-child(2){margin-bottom:12px}.btn,.chip,.sbtn,.nav a,.dbtn,.list,button{touch-action:manipulation;-webkit-user-select:none;user-select:none;transition:transform .08s,opacity .08s}.btn:active,.chip:active,.sbtn:active,.nav a:active,.dbtn:active,a.list:active,button:active{transform:scale(.97);opacity:.85}.btn.busy,.sbtn.busy{pointer-events:none;opacity:.75;position:relative}.btn.busy:after{content:'';display:inline-block;width:14px;height:14px;margin-left:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .6s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}#topbar{position:fixed;top:0;left:0;height:3px;width:0;background:#ffd54a;z-index:999;transition:width .25s}.pick{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer;border-color:#24242f}.pick.on{border-color:#ffd54a;background:#14141b;box-shadow:0 0 0 1px #ffd54a inset}.pick input{width:22px;height:22px;flex:none;margin:2px 0 0;accent-color:#ffd54a}.pbody{flex:1;min-width:0}.prow{display:flex;justify-content:space-between;gap:8px;align-items:center}.pnext{background:#ffd54a;color:#09090d;font-size:11px;font-weight:900;border-radius:999px;padding:3px 8px;flex:none}.pav{color:#a7a7b3;font-size:12px;flex:none}.pdet{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#d4d4dc;font-size:13px;line-height:1.55;margin-top:6px}.plink{color:#ffd54a;text-decoration:underline}.pbar{position:sticky;bottom:84px;background:#14141b;border:1px solid #2a2a35;border-radius:16px;padding:12px;margin-top:10px;z-index:5}body:has(.pbar) .fab{bottom:200px}.qrow{display:flex;gap:8px;align-items:center}.qrow input{text-align:center;margin:8px 0}.qb{width:56px;flex:none;margin:0}.rex{color:#d4d4dc;background:#09090d;border:1px solid #24242f;border-radius:14px;padding:12px;font-size:14px;margin:10px 0 0}"
+FAST_JS="<script>(function(){\nvar SAFE=['/','/numbers','/boost','/wallet','/profile','/my-logs','/my-numbers','/my-boosts','/refer'],PRE=['/product/','/sproduct/','/numbers/','/boost/'],done={};\nfunction ok(u){if(u.origin!==location.origin||u.search.indexOf('login=')>=0)return false;var p=u.pathname;return SAFE.indexOf(p)>=0||PRE.some(function(x){return p.indexOf(x)===0})}\nfunction pre(a){try{var u=new URL(a.href,location.href);if(!ok(u)||done[u.href]||u.href===location.href)return;done[u.href]=1;var l=document.createElement('link');l.rel='prefetch';l.href=u.href;document.head.appendChild(l)}catch(e){}}\nfunction bar(){var b=document.getElementById('topbar');if(!b){b=document.createElement('div');b.id='topbar';document.body.appendChild(b)}b.style.width='70%'}\ndocument.addEventListener('touchstart',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a)pre(a)},{passive:true,capture:true});\ndocument.addEventListener('mouseover',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a)pre(a)},{passive:true});\ndocument.addEventListener('click',function(e){if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey)return;var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.target==='_blank'||a.hasAttribute('download')||a.getAttribute('href').charAt(0)==='#'||a.getAttribute('href').indexOf('javascript')===0)return;try{if(new URL(a.href,location.href).origin!==location.origin)return}catch(x){return}if(a.dataset.busy){e.preventDefault();return}a.dataset.busy=1;if(a.classList.contains('btn')||a.classList.contains('sbtn'))a.classList.add('busy');bar();setTimeout(function(){delete a.dataset.busy;a.classList.remove('busy')},6000)});\ndocument.addEventListener('submit',function(e){var f=e.target;if(e.defaultPrevented)return;if(f.dataset.busy&&!f.dataset.own){e.preventDefault();return}f.dataset.busy=1;var b=e.submitter||f.querySelector('button:not([type=button]),.btn');if(b&&!b.classList.contains('busy')){b.classList.add('busy');b.style.pointerEvents='none'}bar();setTimeout(function(){delete f.dataset.busy;if(b){b.classList.remove('busy');b.style.pointerEvents=''}},15000)});\nwindow.addEventListener('pageshow',function(){document.querySelectorAll('.busy').forEach(function(b){b.classList.remove('busy');b.style.pointerEvents=''});document.querySelectorAll('[data-busy]').forEach(function(x){delete x.dataset.busy});var t=document.getElementById('topbar');if(t)t.style.width='0'});\nvar idle=window.requestIdleCallback||function(f){setTimeout(f,800)};idle(function(){document.querySelectorAll('.nav a[href]').forEach(pre)});\n})();</script>"
 FONT="<link rel=preconnect href='https://fonts.googleapis.com'><link rel=preconnect href='https://fonts.gstatic.com' crossorigin><link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap' rel=stylesheet>"
 LOGO="/static/icon.png.PNG"
 CSS+="body{accent-color:#ffd54a;-webkit-tap-highlight-color:transparent}button,input,select,textarea{font-family:inherit}:focus{outline:none}:focus-visible{outline:2px solid #ffd54a;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#ffd54a}a{color:inherit}summary{color:#a7a7b3}[hidden]{display:none!important}.ghost{background:transparent;color:#fff;border:1px solid #2a2a35}.chip{color:#fff;cursor:pointer;font-size:14px}.chip.on{color:#09090d}.cats{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 0 10px;margin:4px 0 6px}.cats::-webkit-scrollbar{display:none}.cats .chip{flex:none;white-space:nowrap;margin:0}.back{margin:14px 0 4px}.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.dbtn{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:104px;padding:16px 14px;background:#14141b;border:1px solid #24242f;border-radius:20px;color:#fff;text-decoration:none}.dbtn .de{font-size:30px;line-height:1}.dbtn b{font-size:15px;color:#fff}.dbtn small{color:#a7a7b3;font-size:12px}.dbtn:active{border-color:#ffd54a}.dbtn i{position:absolute;top:10px;right:10px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ffd54a;color:#09090d;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center}.sec{font-size:13px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#a7a7b3;margin:20px 0 4px}.fab{position:fixed;right:16px;bottom:96px;z-index:10;width:58px;height:58px;display:flex;align-items:center;justify-content:center;background:#ffd54a;color:#09090d;border-radius:50%;font-size:26px;box-shadow:0 8px 24px rgba(0,0,0,.45);text-decoration:none}.fab i{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#09090d;color:#ffd54a;border:2px solid #ffd54a;font-style:normal;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center}"
@@ -1342,14 +1414,14 @@ def login_back(err,tab="login"):
  return redirect(back+"?login=1&lerr="+err+"&tab="+tab+"&next="+quote(nxt,safe=""))
 def page(uid,title,active,body):
  b,s=bal(uid)if uid else(0,0)
- nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","🏠","Home"),("numbers","/numbers","📞","Numbers"),("boost","/boost","🚀","Boost"),("wallet","/wallet","💰","Wallet"),("profile","/profile","👤","Profile")])
+ nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","🏠","Home"),("numbers","/numbers","📱","Numbers"),("boost","/boost","🚀","Boost"),("wallet","/wallet","💰","Wallet"),("profile","/profile","👤","Profile")])
  css=CSS
  support=""if active=="support"else fab_html(uid)
  pill=f"<a class=bal href='/wallet'>₦{b:,}</a>"if uid else"<a class=bal href='/?login=1' onclick='openLogin();return false'>Log In</a>"
  modal=""if uid else LOGIN_MODAL+AUTH_JS
  n=inbox_unread(uid)if uid else 0
  bell=f"<a class=bell href='/inbox' aria-label=Notifications>🔔{f'<i>{n if n<100 else chr(57)+chr(57)+chr(43)}</i>'if n else''}</a>"if uid else""
- return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>{FONT}<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/static/icon.png.PNG'><meta name='mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-title' content='DLEO PLUG'><meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'><meta name='theme-color' content='#09090d'><title>{title} | DLEO PLUG</title><style>{css}</style></head><body><div class=top><a class=logo href='/'>DLEO <b>PLUG</b></a><div style='display:flex;gap:8px;align-items:center'>{bell}{pill}</div></div><main class=wrap>{body}</main>{support}<nav class=nav>{nav}</nav>{modal}{ann_html()}{pwa_html()}</body></html>"
+ return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>{FONT}<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/static/icon.png.PNG'><meta name='mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-title' content='DLEO PLUG'><meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'><meta name='theme-color' content='#09090d'><title>{title} | DLEO PLUG</title><style>{css}</style></head><body><div class=top><a class=logo href='/'>DLEO <b>PLUG</b></a><div style='display:flex;gap:8px;align-items:center'>{bell}{pill}</div></div><main class=wrap>{body}</main>{support}<nav class=nav>{nav}</nav>{modal}{ann_html()}{pwa_html()}{FAST_JS}</body></html>"
 def pw_hash(p,salt=None):
  salt=salt or secrets.token_hex(16);return salt+"$"+hashlib.pbkdf2_hmac("sha256",p.encode(),bytes.fromhex(salt),200000).hex()
 def set_login(uid,nxt="/"):
@@ -1402,7 +1474,7 @@ def product(pid):
   if not r:return page(web_uid(),"Not found","home","<div class=card>❌ Product not found.<a class=btn href='/'>Back to Shop</a></div>")
   s=q("SELECT COUNT(*)FROM log_stock WHERE product_id=%s AND status='available'",(pid,),1)[0]
   d=esc(r[3]or"No description yet.").replace(chr(10),"<br>")
-  b=f"<form method=post action='/buy/{pid}' onsubmit=\"return confirm('Buy for ₦{r[2]:,}?')\"><button class=btn>Buy Now</button></form>"if s else"<button class='btn btn2' disabled>Out of Stock</button>"
+  b=qty_html(f"/buy/{pid}",r[2],1)if s else"<button class='btn btn2' disabled>Out of Stock</button>"
   if s:
    sv=q("SELECT id,preview FROM log_stock WHERE product_id=%s AND status='available' AND details IS NOT NULL AND details<>'' AND details<>'None' ORDER BY id LIMIT 300",(pid,))or[]
    if sv:b=pick_html(f"/buy/{pid}",[(i,f"Stock #{n}",pv or"")for n,(i,pv) in enumerate(sv,1)],r[2])
@@ -1413,8 +1485,9 @@ def web_sproduct(pid):
  x=suj_get(pid)
  if not x:return page(uid,"Not found","home","<div class=card>❌ Product not found.<a class=btn href='/'>Back to Shop</a></div>")
  d=esc(x["desc"]or"No description yet.").replace(chr(10),"<br>")
- b=f"<form method=post action='/sbuy/{esc(x['id'])}' onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('button').innerText='Processing...';return confirm('Buy for ₦{x['price']:,}?')\"><button class=btn>Buy Now</button></form>"if x["stock"]!=0 else"<button class='btn btn2' disabled>Out of Stock</button>"
- opts=suj_stock(x["id"])if x["stock"]!=0 else[]
+ b=qty_html(f"/sbuy/{esc(x['id'])}",x["price"],x["stock"])if x["stock"]!=0 else"<button class='btn btn2' disabled>Out of Stock</button>"
+ try:opts=suj_stock(x["id"])if x["stock"]!=0 else[]
+ except Exception as e:print("SUJAN STOCK PAGE",repr(e),flush=True);opts=[]
  if opts:b=pick_html(f"/sbuy/{esc(x['id'])}",opts,x["price"])
  return page(uid,x["title"],"home",f"<p><a href='/'>← Back to Shop</a></p><div class=card><span class=tag>{esc(x['cat'])}</span><h1>{esc(x['title'])}</h1><div class=price>₦{x['price']:,} <small class=muted style='font-size:13px'>each</small></div><p class=muted>Stock available: {esc(sstock(x))}</p><h3>Description</h3><p style='line-height:1.7'>{d}</p>{b}</div>")
 @web.route("/sbuy/<pid>",methods=["POST"])
@@ -1423,7 +1496,7 @@ def web_sbuy(pid):
  if not uid:return need_login()
  if flags(uid)[0]:return page(uid,"Blocked","home","<div class=card>🚫 Your account is banned.</div>")
  me=q("SELECT username FROM users WHERE user_id=%s",(uid,),1);uname=me[0]if me and me[0]else""
- ok,m,det,x,oid=suj_buy(uid,pid,uname,request.form.getlist("sel"))
+ ok,m,det,x,oid=suj_buy(uid,pid,uname,request.form.getlist("sel"),True,request.form.get("qty","1"))
  if not ok:return page(uid,"Order","home",f"<div class=card>{esc(m)}<a class=btn href='/wallet'>Wallet</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
  return page(uid,"Log Purchased","home",f"<div style='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px'><div class=card style='width:100%;max-width:520px;max-height:88vh;overflow:auto'><div class=tag>✅ Purchased • Order {oid}</div><h1 style='font-size:24px'>{esc(x['cat'])}</h1><p class=muted>{esc(x['title'])}</p><p class=price>₦{x['price']:,}</p><label>Backend Details</label><textarea id=backend readonly rows=8>{esc(det)}</textarea><button class=btn onclick=\"navigator.clipboard.writeText(document.getElementById('backend').value);this.textContent='Copied ✅'\">📋 Copy All</button><a class='btn btn2' href='/my-logs'>My Logs</a><a class='btn btn2' href='/'>Close</a></div></div>")
 @web.route("/buy/<int:pid>",methods=["POST"])
@@ -1432,7 +1505,10 @@ def web_buy(pid):
  if not uid:return need_login()
  r=q("SELECT p.category,p.title,p.price,p.vendor_id,COALESCE(p.status,'active'),COALESCE(cs.status,'active')FROM log_products p LEFT JOIN category_status cs ON cs.owner_id=p.vendor_id AND cs.category=p.category WHERE p.id=%s",(pid,),1)
  if not r or not r[3]or r[4]!="active"or r[5]!="active":return page(uid,"Order","home","<div class=card>❌ Log not available.<a class=btn href='/'>Back to Shop</a></div>")
- sels=[int(x)for x in request.form.getlist("sel")if str(x).isdigit()][:100]or[None]
+ sels=list(dict.fromkeys(int(x)for x in request.form.getlist("sel")if str(x).isdigit()))[:100]
+ if not sels:
+  try:sels=[None]*max(1,min(int(request.form.get("qty","1")or 1),50))
+  except Exception:sels=[None]
  if bal(uid)[0]<r[2]*len(sels):return page(uid,"Order","home","<div class=card>❌ Insufficient balance.<a class=btn href='/wallet'>Add Funds</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
  key=f"log:{uid}:{pid}"
  if key in LOCKS:return page(uid,"Order","home","<div class=card>⏳ Please wait, your last order is still processing.<a class=btn href='/my-logs'>My Logs</a></div>")
@@ -1460,7 +1536,7 @@ def web_buy(pid):
     if sup:send(sup[0],txt+f"\nOwner: @{v[1]if v else''} ({r[3]})")
  finally:LOCKS.discard(key)
  if not got:
-  m="❌ That stock was just bought by someone else. Please pick another."if sels!=[None]else"❌ Out of stock."
+  m="❌ That stock was just bought by someone else. Please pick another."if any(sels)else"❌ Out of stock."
   return page(uid,"Order","home",f"<div class=card>{m}<a class=btn href='/product/{pid}'>Back to Log</a><a class='btn btn2' href='/'>Back to Shop</a></div>")
  allx="\n\n".join(x[1]for x in got);note=f"<p class=muted>{miss} selected stock was just sold to someone else, so you were not charged for it.</p>"if miss else""
  return page(uid,"Log Purchased","home",f"<div style='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px'><div class=card style='width:100%;max-width:520px;max-height:88vh;overflow:auto'><div class=tag>✅ Purchased{(' • '+str(len(got))+' logs')if len(got)>1 else''}</div><h1 style='font-size:24px'>{html.escape(r[0])}</h1><p class=muted>{html.escape(r[1])}</p><p class=price>₦{r[2]*len(got):,}</p>{note}<label>Backend Details</label><textarea id=backend readonly rows=8>{html.escape(allx)}</textarea><button class=btn onclick=\"navigator.clipboard.writeText(document.getElementById('backend').value);this.textContent='Copied ✅'\">📋 Copy All</button><a class='btn btn2' href='/my-logs'>My Logs</a><a class='btn btn2' href='/'>Close</a></div></div>")
@@ -2142,9 +2218,8 @@ def dash_rates():
   return(f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>{title}</h3><p class=muted>{note}</p><form method=post><input type=hidden name=grp value={grp}>"
    f"<label>Exchange rate (₦ per $1)</label><input id={grp}r name={rk} value='{r:g}' inputmode=decimal oninput='rp_{grp}()'>"
    f"<label>Markup %</label><input id={grp}m name={mk} value='{m:g}' inputmode=decimal oninput='rp_{grp}()'>"
-   f"<label>Preview: provider cost {unit} ($)</label><input id={grp}c value='{sample}' inputmode=decimal oninput='rp_{grp}()'>"
-   f"<div class=list id={grp}p></div><button class=btn>Save {title}</button></form></div>"
-   f"<script>function rp_{grp}(){{var r=parseFloat(document.getElementById('{grp}r').value)||0,m=parseFloat(document.getElementById('{grp}m').value)||0,c=parseFloat(document.getElementById('{grp}c').value)||0,a=c*r,f=Math.ceil(a*(1+m/100));{'f=Math.max(50,f);' if grp=='globe' else ''}document.getElementById('{grp}p').innerHTML='Cost <b>$'+c+'</b> → × rate ₦'+r.toLocaleString()+' = <b>₦'+a.toLocaleString(undefined,{{maximumFractionDigits:2}})+'</b> → + '+m+'% = <b class=price>₦'+f.toLocaleString()+'</b> final price'}}rp_{grp}()</script>")
+   f"<p class=rex id={grp}p></p><button class=btn>Save {title}</button></form></div>"
+   f"<script>function rp_{grp}(){{var r=parseFloat(document.getElementById('{grp}r').value)||0,m=parseFloat(document.getElementById('{grp}m').value)||0,f=Math.ceil(r*(1+m/100)-1e-9);{'f=Math.max(50,f);' if grp=='globe' else ''}var u='{unit}'=='per 1,000'?' per 1,000':'';document.getElementById('{grp}p').innerHTML='Example: $1'+u+' × ₦'+r.toLocaleString()+' + '+m+'% = <b class=price style=font-size:16px>₦'+f.toLocaleString()+'</b>'+u}}rp_{grp}()</script>")
  h="<h1>Set Rates 💲</h1><p class=sub>Each service has its own rate and markup. Changing one never changes the other. New prices show on the website and bot immediately; old orders keep their price.</p>"
  h+=card("sim","📞 Numbers (5sim)","per number","FIVESIM_RATE","FIVESIM_MARKUP","0.10","Final price = cost × rate + markup %. Manual Bulk Prices still override.")
  h+=card("globe","🚀 Boost (GloberBoost)","per 1,000","GLOBERBOOST_RATE","GLOBERBOOST_MARKUP","1.00","Final price = cost × rate + markup % (minimum ₦50 per order).")
@@ -2165,15 +2240,13 @@ def dash_sujan():
     key="SUJAN_PCT:"+k[4:].lower();v=v.strip()
     if v=="":q("DELETE FROM settings WHERE key=%s",(key,))
     elif _num(v)is not None:q("INSERT INTO settings(key,value)VALUES(%s,%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(key,v))
-  pf=re.sub(r"[^A-Za-z0-9_]","",f.get("SUJAN_PICK_FIELD","")or"")
-  if pf:q("INSERT INTO settings(key,value)VALUES('SUJAN_PICK_FIELD',%s)ON CONFLICT(key)DO UPDATE SET value=EXCLUDED.value",(pf,))
-  for k in("suj_pcts","suj_bal","suj_products","suj_pick_field"):CACHE.pop(k,None)
+  for k in("suj_pcts","suj_bal","suj_products"):CACHE.pop(k,None)
   return redirect("/admin/sujan?saved=1")
  if not SUJK:return apage(uid,"Sujan API","dashboard",f"<h1>Sujan Logs API 🔌</h1><div class='card awarn'>⚠️ SUJAN_API_KEY is missing. Add it in Render → Environment. Base URL in use: {esc(SUJ)}</div>")
  CACHE.pop("suj_bal",None);b=suj_balance();ps=suj_list();pc=suj_pcts();dp=setting("SUJAN_PCT_DEFAULT")
  cats=sorted(set(x["cat"]for x in ps),key=str.lower)
- h=f"<h1>Sujan Logs API 🔌</h1><div class=card><div class=row><span class=muted>Sujan wallet balance</span><b>{'🟢 ₦'+format(b,',.2f') if b is not None else 'Could not read'}</b></div><div class=row><span class=muted>API products</span><b>{len(ps)}</b></div><div class=row><span class=muted>In stock</span><b>{sum(1 for x in ps if x['stock']!=0)}</b></div><div class=row><span class=muted>Base URL</span><b style='font-size:13px'>{esc(SUJ)}</b></div><a class=sbtn href='/admin/orders?src=sujan'>🛍️ Sujan orders + backend</a><a class=sbtn href='/admin/products?src=sujan'>📦 Sujan logs</a><a class='sbtn y' href='/admin/sujan'>🔄 Refresh / API test</a></div>"
- h+=f"<div class=card style='margin-top:12px'><form method=post><label>Default markup % (for categories without their own %)</label><input name=SUJAN_PCT_DEFAULT value='{dp:g}'><label>Currency rate (leave 1 if Sujan prices are in Naira)</label><input name=SUJAN_RATE value='{setting('SUJAN_RATE'):g}'><label>Order field for chosen accounts (from Sujan docs, POST /orders, specific account)</label><input name=SUJAN_PICK_FIELD value='{esc(suj_pick_field())}' placeholder='account_ids'><h3>Markup % per category</h3><p class=muted>Leave empty to use the default.</p>"
+ h=f"<h1>Sujan Logs API 🔌</h1><div class=card><div class=row><span class=muted>Sujan wallet balance</span><b>{'🟢 ₦'+format(b,',.2f') if b is not None else 'Could not read'}</b></div><div class=row><span class=muted>API products</span><b>{len(ps)}</b></div><div class=row><span class=muted>In stock</span><b>{sum(1 for x in ps if x['stock']!=0)}</b></div><div class=row><span class=muted>Base URL</span><b style='font-size:13px'>{esc(SUJ)}</b></div><a class=sbtn href='/admin/orders?src=sujan'>🛍️ Sujan orders + backend</a><a class=sbtn href='/admin/products?src=sujan'>📦 Sujan logs</a><a class='sbtn y' href='/admin/sujan/preview'>🔍 Preview Test</a><a class=sbtn href='/admin/sujan'>🔄 Refresh / API test</a></div>"
+ h+=f"<div class=card style='margin-top:12px'><form method=post><label>Default markup % (for categories without their own %)</label><input name=SUJAN_PCT_DEFAULT value='{dp:g}'><label>Currency rate (leave 1 if Sujan prices are in Naira)</label><input name=SUJAN_RATE value='{setting('SUJAN_RATE'):g}'><h3>Markup % per category</h3><p class=muted>Leave empty to use the default.</p>"
  for c in cats:
   ex=next(x for x in ps if x["cat"]==c);h+=f"<label>{esc(c)}</label><input name='pct:{esc(c)}' value='{pc[c.lower()]:g}' placeholder='{dp:g} (default)'>"if c.lower()in pc else f"<label>{esc(c)}</label><input name='pct:{esc(c)}' value='' placeholder='{dp:g} (default)'>"
   h+=f"<p class=muted>Example: {esc(ex['title'][:40])} costs ₦{ex['cost']:,.0f} → you sell ₦{ex['price']:,}</p>"
@@ -2181,15 +2254,40 @@ def dash_sujan():
  rate=setting("SUJAN_RATE")or 1
  h+="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Sujan products</h3><p class=muted>Cost → markup → your selling price. Real Sujan stock is always shown. If your Sujan balance cannot cover an order, the buyer is not charged and sees: Not available now, try again later.</p>"+("".join(f"<div class=list><span class=tag>{esc(x['cat'])}</span><b style='display:block'>{esc(x['title'])}</b><div class=muted>Cost ₦{x['cost']*rate:,.0f} • Markup {x['pct']:g}% • Sells <b class=price style='font-size:15px'>₦{x['price']:,}</b> • {'Stock '+esc(sstock(x))if x['stock']!=0 else'Out of stock'}</div></div>"for x in ps[:300])or"<p class=muted>No products returned by the API.</p>")+"</div>"
  c1,d1=suj_raw("/balance");c2,d2=suj_raw("/products")
- h+=f"<div class=card style='margin-top:12px'><h3>API test (raw reply)</h3><p class=muted>Copy this and send it to whoever is fixing your code if prices or stock look wrong.</p><pre>/balance HTTP {c1}\n{esc(json.dumps(d1,ensure_ascii=False,indent=1)[:2000])}\n\n/products HTTP {c2}\n{esc(json.dumps(d2,ensure_ascii=False,indent=1)[:4000])}</pre></div>"
- tp=next((x for x in ps if x["stock"]),None)
- if tp:
-  c4,d4=suj_raw(f"/products/{tp['id']}/stock");op=suj_stock(tp["id"])
-  h+=f"<div class=card style='margin-top:12px'><h3>Stock preview test</h3><p class=muted>{esc(tp['title'][:60])} • {len(op)} preview(s) read for buyers to choose from.</p>"+"".join(f"<div class=list><b>{esc(a)}</b> • {esc(t)}<div class=muted style='white-space:pre-wrap'>{esc(x)}</div></div>"for a,t,x in op[:5])+f"<pre>/products/{esc(tp['id'])}/stock HTTP {c4}\n{esc(json.dumps(d4,ensure_ascii=False,indent=1)[:3000])}</pre></div>"
+ h+=f"<div class=card style='margin-top:12px'><h3>API test (raw reply)</h3><p class=muted>Copy this and send it to whoever is fixing your code if prices or stock look wrong.</p><pre>/balance HTTP {c1}\n{esc(json.dumps(suj_mask(d1),ensure_ascii=False,indent=1)[:2000])}\n\n/products HTTP {c2}\n{esc(json.dumps(suj_mask(d2),ensure_ascii=False,indent=1)[:4000])}</pre></div>"
+ h+="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>🔍 Stock Preview Test</h3><p class=muted>Choose a product and see exactly what Sujan sends for its stock previews, and what buyers will see.</p><a class=btn href='/admin/sujan/preview'>Open Preview Test</a></div>"
  last=q("SELECT id,status,api_title,api_response FROM log_stock WHERE source='sujan' ORDER BY id DESC LIMIT 5")or[]
  if last:
-  h+="<div class=card style='margin-top:12px'><h3>Last API orders</h3>"+"".join(f"<p><b>#{i}</b> {esc(st)} • {esc(t)}</p><pre>{esc((r or '')[:1500])}</pre>"for i,st,t,r in last)+"</div>"
+  h+="<div class=card style='margin-top:12px'><h3>Last API orders</h3>"+"".join(f"<p><b>#{i}</b> {esc(st)} • {esc(t)}</p><pre>{esc(_mask_txt(r)[:1500])}</pre>"for i,st,t,r in last)+"</div>"
  return apage(uid,"Sujan API","dashboard",h)
+def _mask_txt(r):
+ try:return json.dumps(suj_mask(json.loads(r)),ensure_ascii=False,indent=1)
+ except Exception:return(r or"").replace(SUJK,"••••••")if SUJK else(r or"")
+@web.route("/admin/sujan/preview")
+def dash_sujan_preview():
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ h="<h1>Stock Preview Test 🔍</h1><p class=sub>Admin only. Tests GET /products/{id}/stock. Passwords, logins, secrets, tokens and cookies are hidden. Your API key is never shown.</p>"
+ if not SUJK:return apage(uid,"Preview Test","dashboard",h+"<div class='card awarn'>⚠️ SUJAN_API_KEY is missing.</div>")
+ ps=suj_list();sq=request.args.get("q","").strip().lower();pid=request.args.get("pid","").strip()
+ sh=[x for x in ps if not sq or sq in(x["cat"]+" "+x["title"]+" "+x["id"]).lower()]
+ opts="".join(f"<option value='{esc(x['id'])}'{' selected'if x['id']==pid else''}>{esc(x['cat'])} • {esc(x['title'][:60])} • stock {esc(sstock(x))}</option>"for x in sh[:400])
+ h+=f"<div class=card><form method=get><label>Search product</label><input name=q value='{esc(request.args.get('q',''))}' placeholder='Type name or category, then Search'><button class='btn btn2'>Search</button></form><form method=get><input type=hidden name=q value='{esc(request.args.get('q',''))}'><label>Product ({len(sh)})</label><select name=pid>{opts or '<option value=>No product found</option>'}</select><button class=btn>Test Preview</button></form></div>"
+ if not pid:return apage(uid,"Preview Test","dashboard",h)
+ x=suj_get(pid);c,d=suj_raw(f"/products/{quote(pid,safe='')}/stock");CACHE.pop(f"suj_stock:{pid}",None)
+ rows=suj_stock_rows(d)if c==200 else[];parsed=suj_parse_stock(d)if c==200 else[];cnt=suj_stock_count(d)if c==200 else None
+ top=list(d.keys())if isinstance(d,dict)else(f"list ({len(d)})"if isinstance(d,list)else type(d).__name__)
+ dk=list(d["data"].keys())if isinstance(d,dict)and isinstance(d.get("data"),dict)else[]
+ f0=list(rows[0].keys())if rows and isinstance(rows[0],dict)else[]
+ ok=c==200
+ h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>{esc(x['title']if x else pid)}</h3><div class=row><span class=muted>HTTP status</span><b class={'ok'if ok else'bad'}>{c if c else 'No answer'}{' ✅'if ok else' ❌'}</b></div><div class=row><span class=muted>Response keys</span><b style='font-size:13px'>{esc(', '.join(map(str,top))if isinstance(top,list)else top)}</b></div>"+(f"<div class=row><span class=muted>data keys</span><b style='font-size:13px'>{esc(', '.join(map(str,dk)))}</b></div>"if dk else"")+f"<div class=row><span class=muted>Stock rows</span><b>{len(rows)}</b></div><div class=row><span class=muted>available_stock</span><b>{'—'if cnt is None else cnt}</b></div><div class=row><span class=muted>Buyers will see</span><b>{len(parsed)} preview(s)</b></div><div class=row><span class=muted>First row fields</span><b style='font-size:13px'>{esc(', '.join(map(str,f0)))or'—'}</b></div></div>"
+ if not ok:h+=f"<div class='card awarn' style='margin-top:12px'><b>Stock endpoint failed: HTTP {c if c else 'no answer'}</b><pre>{esc(json.dumps(suj_mask(d),ensure_ascii=False,indent=1)[:3000]if not isinstance(d,str)else suj_mask(d)[:3000])}</pre><p class=muted>Buyers still can buy: they get a quantity box instead of previews.</p></div>"
+ elif not rows:h+="<div class='card awarn' style='margin-top:12px'>Sujan answered but sent no stock rows. Buyers get a quantity box instead of previews.</div>"
+ if parsed:
+  h+="<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Public preview (what buyers see)</h3>"+"".join(f"<div class=list><div class=row><b>{esc(t)}</b><span class=muted>id {esc(a)}</span></div><div class=pdet>{linkify(pv)if pv else 'No public preview'}</div></div>"for a,t,pv in parsed[:10])+"</div>"
+ if rows and isinstance(rows[0],dict):h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>First row (masked)</h3><pre>{esc(json.dumps(suj_mask(rows[0]),ensure_ascii=False,indent=1)[:2500])}</pre></div>"
+ if ok:h+=f"<details class=card style='margin-top:12px'><summary>Full raw reply (masked)</summary><pre>{esc(json.dumps(suj_mask(d),ensure_ascii=False,indent=1)[:6000])}</pre></details>"
+ return apage(uid,"Preview Test","dashboard",h)
 @web.route("/admin/stats")
 def dash_stats():
  uid=admin_uid()
@@ -2269,7 +2367,7 @@ def apage(uid,title,active,body):
  back="<a class='btn btn2' href='/profile'>⬅️ Back to Profile</a>"if home else"<a class='btn btn2' href='/admin'>⬅️ Back to Admin Dashboard</a>"
  saved="<div class='card anote'>✅ Saved. Changes are live now.</div>"if request.args.get("saved")else""
  fab=""if path.startswith("/admin/support")else fab_html(uid,"/admin/support")
- return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><meta name='theme-color' content='#09090d'>{FONT}<title>{esc(title)} | Admin</title><style>{CSS}{ADMIN_CSS}body{{padding-bottom:110px}}</style></head><body><div class=ahead><a class=abrand href='/admin'><img class=abadge src='{LOGO}' alt='DLEO PLUG'><div><b>dLeo Plug</b><small>Admin Dashboard</small></div></a><a class=bal href='/wallet'>₦{b:,}</a></div><main class=wrap>{'' if home else back}{saved}{body}{back}</main>{fab}{COPY_JS}</body></html>"
+ return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><meta name='theme-color' content='#09090d'>{FONT}<title>{esc(title)} | Admin</title><style>{CSS}{ADMIN_CSS}body{{padding-bottom:110px}}</style></head><body><div class=ahead><a class=abrand href='/admin'><img class=abadge src='{LOGO}' alt='DLEO PLUG'><div><b>dLeo Plug</b><small>Admin Dashboard</small></div></a><a class=bal href='/wallet'>₦{b:,}</a></div><main class=wrap>{'' if home else back}{saved}{body}{back}</main>{fab}{COPY_JS}{FAST_JS}</body></html>"
 def vpage(uid,title,body):
  """Vendor tool pages: inside Admin Dashboard layout for admin, Vendor Dashboard for vendors."""
  if web_is_admin(uid):return apage(uid,title,"dashboard",body)
@@ -2293,8 +2391,7 @@ def web_admin_root():
  chk=q("SELECT COUNT(*)FROM log_stock WHERE status IN('api_check','processing')",(),1)[0];ready=q("SELECT COUNT(*)FROM payouts WHERE status='ready_to_pay'",(),1)[0]
  pv=q("SELECT COUNT(*)FROM vendors WHERE status='pending'",(),1)[0];prods=q("SELECT COUNT(*)FROM log_products",(),1)[0]
  warn="".join(f"<div class='card awarn'>⚠️ <b>{n}</b> is missing, so {esc(w)} will not work. Add it in Render → Environment.</div>"for n,w in missing_keys())
- maint="<div class='card awarn'>🛠️ Maintenance is ON. Users see the maintenance screen. <a class='sbtn y' href='/admin/maintenance'>Manage</a></div>"if maint_on()else""
- h=f"<h1>Admin Dashboard 🛡️</h1><p class=sub>Everything for DLEO PLUG in one place. Changes save to the database and go live immediately.</p>{warn}{maint}<div class=stats><div class=stat><small>Users</small><b>{users:,}</b></div><div class=stat><small>Open chats</small><b class=price style='font-size:22px'>{open_t}</b></div><div class=stat><small>Needs check</small><b class=bad>{chk}</b></div><div class=stat><small>Payouts ready</small><b class=ok>{ready}</b></div></div>"
+ h=f"<h1>Admin Dashboard 🛡️</h1><p class=sub>Everything for DLEO PLUG in one place. Changes save to the database and go live immediately.</p>{warn}{"<div class='card awarn'>🛠️ Maintenance is ON. Users see the maintenance screen. <a class='sbtn y' href='/admin/maintenance'>Manage</a></div>"if maint_on()else""}<div class=stats><div class=stat><small>Users</small><b>{users:,}</b></div><div class=stat><small>Open chats</small><b class=price style='font-size:22px'>{open_t}</b></div><div class=stat><small>Needs check</small><b class=bad>{chk}</b></div><div class=stat><small>Payouts ready</small><b class=ok>{ready}</b></div></div>"
  h+="<div class=sec>Admin Controls</div><div class=dgrid>"+dcard("/admin/products","📦","Logs & Products",f"{prods} titles + Sujan API")+dcard("/admin/orders","🛍️","Orders",f"{chk} need check"if chk else"All log orders",chk)+dcard("/admin/users","👥","Users",f"{users:,} users")+dcard("/admin/vendors","🏪","Vendors",f"{pv} pending"if pv else"Approve / reject",pv)+dcard("/admin/categories","🗂️","Categories")+dcard("/admin/payouts","💸","Payouts",f"{ready} ready to pay"if ready else"Mark paid",ready)+dcard("/admin/rates","💲","Rates","5sim + GloberBoost")+dcard("/admin/sujan","🔌","Sujan API","Markup, rate, balance, test")+dcard("/admin/stats","📊","Stats")+dcard("/admin/admin-sales","🧾","All Sales")+dcard("/admin/broadcast","📢","Broadcast","Website • Telegram • Both")+dcard("/admin/maintenance","🛠️","Maintenance","ON"if maint_on()else"OFF")+dcard("/admin/export","🗄️","Backup / Export","CSV download")+dcard("/admin/announcement","📣","Announcement","Popup + Telegram")+dcard("/admin/restock","🔔","Restock Alerts","Auto + manual")+dcard("/admin/bulk-price","📝","Bulk Price")+dcard("/admin/bulk-balance","💰","Bulk Balance")+dcard("/admin/support","🎧","Support",f"{open_t} open",unread)+"</div>"
  h+="<div class=sec>My Vendor Tools</div><div class=dgrid>"+dcard("/dashboard/add-log","🪵","Add Log Stock")+dcard("/dashboard/my-logs","📋","My Logs")+dcard("/dashboard/my-categories","🗂️","My Categories")+dcard("/dashboard/my-stats","📈","My Stats")+dcard("/dashboard/sales","🧾","Sales History")+"</div>"
  h+=push_warn_html()+api_status_html()

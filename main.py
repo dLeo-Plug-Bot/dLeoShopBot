@@ -494,7 +494,7 @@ document.addEventListener('DOMContentLoaded',pkT);
 </script>"""
 def pick_html(action,opts,price):
  """Stock picker: the next available log is already selected. Buyer can change it or add more; total updates. Login details only after payment."""
- h=f"<form method=post action='{action}' onsubmit='return pkGo(this)' data-own=1><h3>Choose your log</h3><p class=muted>The next available log is already selected for you. Tap another to change, or tap more to buy several. Login details show only after payment.</p>"
+ h=f"<form method=post action='{action}' onsubmit='return pkGo(this)' data-own=1><h3>Choose your log</h3><p class=muted>⚡ Instant delivery • 🔐 Safe Checkout!.</p>"
  if len(opts)>3:h+="<input placeholder='Search stock...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.pick').forEach(e=>e.style.display=e.innerText.toLowerCase().includes(v)?'':'none')\"><div style='display:flex;gap:8px;margin:8px 0'><button type=button class='btn btn2' style='margin:0' onclick='pkAll(1)'>Select All</button><button type=button class='btn btn2' style='margin:0' onclick='pkAll(0)'>Clear</button></div>"
  for n,(i,t,x) in enumerate(opts):
   ex=f"<div class=pdet>{linkify(x)}</div>"if x else"<div class=pdet>No public preview for this log.</div>"

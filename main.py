@@ -2116,7 +2116,7 @@ def dash_users():
  s=request.args.get("q","").strip().lower();rows=q("SELECT user_id,username,balance,spent,COALESCE(banned,FALSE),COALESCE(restricted,FALSE)FROM users ORDER BY user_id DESC LIMIT 100")or[]
  if s:rows=[r for r in rows if s in str(r[0])or s in str(r[1]or"").lower()]
  h=f"<h1>Manage Users 👥</h1><form><input name=q value='{esc(s)}' placeholder='Search ID or username...'></form>"
- for user_id,uname,b,spent,banned,restricted in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>@{esc(uname)} • {user_id}</span><p>Balance ₦{(b or 0):,} • Spent ₦{(spent or 0):,}</p><p class=muted>Banned: {banned} • Restricted: {restricted}</p><form method=post action='/admin/users/{user_id}/balance'><input name=amount type=number placeholder='Amount, negative to remove'><button class=btn>Update Balance</button></form><form method=post action='/admin/users/{user_id}/ban'><button class='btn btn2'>Ban / Unban</button></form><form method=post action='/admin/users/{user_id}/restrict'><button class='btn btn2'>Restrict 24h / Unrestrict</button></form></div>"
+ for user_id,uname,b,spent,banned,restricted in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>@{esc(uname)} • {user_id}</span><p>Balance ₦{(b or 0):,} • Spent ₦{(spent or 0):,}</p><p class=muted>Banned: {banned} • Restricted: {restricted}</p><a class=btn href='/admin/support/start/{user_id}'>💬 Text User</a><form method=post action='/admin/users/{user_id}/balance'><input name=amount type=number placeholder='Amount, negative to remove'><button class=btn>Update Balance</button></form><form method=post action='/admin/users/{user_id}/ban'><button class='btn btn2'>Ban / Unban</button></form><form method=post action='/admin/users/{user_id}/restrict'><button class='btn btn2'>Restrict 24h / Unrestrict</button></form></div>"
  return apage(uid,"Users","dashboard",h)
 @web.route("/admin/users/<int(signed=True):target>/<action>",methods=["POST"])
 def dash_user_action(target,action):
@@ -2433,10 +2433,26 @@ def admin_support():
  if st not in("open","closed","all"):st="open"
  rows=sup_list(None,True,""if st=="all"else st)
  chips="<div class=cats>"+"".join(f"<a class='chip{' on'if st==k else''}' href='/admin/support?st={k}'>{t}</a>"for k,t in[("open","Open"),("closed","Closed"),("all","All")])+"</div>"
- h=f"<h1>Support 🎧</h1><p class=sub>All chats from the website and Telegram. Replies sync both ways.</p>{chips}"
+ h=f"<h1>Support 🎧</h1><p class=sub>All chats from the website and Telegram. Replies sync both ways.</p>{chips}<div class=card style='margin:12px 0'><form method=post action='/admin/support/start'><input name=target placeholder='Enter User ID or username' required><button class=btn>💬 Text User First</button></form></div>"
  h+=sup_list_html(rows,True,"/admin/support")if rows else"<div class=card>No chats here.</div>"
  h+="<script>(function(){var n=-1;function u(){fetch('/support/unread',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){if(n>=0&&d.n!=n)location.reload();n=d.n}).catch(function(){})}u();setInterval(u,8000)})()</script>"
  return apage(uid,"Support","support",h)
+@web.route("/admin/support/start",methods=["POST"])
+@web.route("/admin/support/start/<int(signed=True):target>")
+def admin_support_start(target=None):
+ uid=admin_uid()
+ if not uid:return admin_denied()
+ support_init()
+ if target is None:
+  v=request.form.get("target","").strip().lstrip("@")
+  r=q("SELECT user_id FROM users WHERE user_id::text=%s OR lower(username)=lower(%s) LIMIT 1",(v,v),1)
+  if not r:return redirect("/admin/support?st=all")
+  target=r[0]
+ if not q("SELECT user_id FROM users WHERE user_id=%s",(target,),1):return redirect("/admin/users")
+ t=q("SELECT id FROM support_tickets WHERE user_id=%s AND status='open' ORDER BY id DESC LIMIT 1",(target,),1)
+ if t:return redirect(f"/admin/support/{t[0]}")
+ tid=q("INSERT INTO support_tickets(user_id,subject,status,created_at,updated_at,source)VALUES(%s,'Admin Message','open',%s,%s,'web')RETURNING id",(target,now(),now()),1)[0]
+ return redirect(f"/admin/support/{tid}")
 @web.route("/admin/support/<int:tid>",methods=["GET","POST"])
 def admin_support_chat(tid):
  uid=admin_uid()

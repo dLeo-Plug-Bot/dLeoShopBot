@@ -2136,18 +2136,31 @@ def dash_user_action(target,action):
 def dash_vendors():
  uid=admin_uid()
  if not uid:return admin_denied()
- if not uid:return redirect("/admin")
- rows=q("SELECT user_id,username,status,full_name,whatsapp_number,bank_name,account_number,account_name FROM vendors WHERE COALESCE(role,'vendor')='vendor'ORDER BY user_id DESC LIMIT 100")or[]
+ rows=q("SELECT user_id,username,status,full_name,whatsapp_number,bank_name,account_number,account_name FROM vendors WHERE COALESCE(role,'vendor')='vendor' AND COALESCE(status,'')!='removed' ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,user_id DESC LIMIT 100")or[]
  h="<h1>Manage Vendors 🏪</h1>"
  if not rows:h+="<div class=card>No vendors yet.</div>"
- for user_id,uname,status,name,wa,bank,accno,accname in rows:h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>@{esc(uname)} ({user_id})</h3><p class=muted>{esc(name)} • {esc(wa)}<br>{esc(bank)} • {esc(accno)} • {esc(accname)}</p><form method=post action='/admin/vendors/{user_id}/approve'><button class=btn>Approve ✅</button></form><form method=post action='/admin/vendors/{user_id}/reject'><button class='btn btn2'>Reject ❌</button></form><form method=post action='/admin/vendors/{user_id}/remove'><button class='btn btn2'>Remove Vendor</button></form></div>"
+ for user_id,uname,status,name,wa,bank,accno,accname in rows:
+  st=str(status or"").lower()
+  btns=""
+  if st=="pending":btns=f"<form method=post action='/admin/vendors/{user_id}/approve'><button class=btn>Approve ✅</button></form><form method=post action='/admin/vendors/{user_id}/reject'><button class='btn btn2'>Reject ❌</button></form>"
+  elif st=="approved":btns=f"<form method=post action='/admin/vendors/{user_id}/remove' onsubmit=\"return confirm('Remove this vendor and delete all their products? Balance go stay.')\"><button class='btn btn2'>Remove Vendor</button></form>"
+  else:btns=f"<form method=post action='/admin/vendors/{user_id}/approve'><button class=btn>Approve ✅</button></form><form method=post action='/admin/vendors/{user_id}/remove' onsubmit=\"return confirm('Delete this vendor card?')\"><button class='btn btn2'>Remove Vendor</button></form>"
+  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(status)}</span><h3>@{esc(uname)} ({user_id})</h3><p class=muted>{esc(name)} • {esc(wa)}<br>{esc(bank)} • {esc(accno)} • {esc(accname)}</p>{btns}</div>"
  return apage(uid,"Vendors","dashboard",h)
-@web.route("/admin/vendors/<int(signed=True):target>/<action>",methods=["POST"])
+@web.route("/admin/vendors/<target>/<action>",methods=["POST"])
 def dash_vendor_action(target,action):
  uid=admin_uid()
- if not uid or not uid:return redirect("/admin")
- status={"approve":"approved","reject":"rejected","remove":"removed"}.get(action)
- if status:q("UPDATE vendors SET status=%s,role='vendor'WHERE user_id=%s",(status,target));CACHE.pop(f"role:{target}",None);send(target,f"🏪 Vendor status: {status}.")
+ if not uid:return redirect("/admin")
+ try:target=int(target)
+ except:return redirect("/admin/vendors")
+ if action=="remove":
+  for sql in("DELETE FROM log_stock WHERE product_id IN (SELECT id FROM log_products WHERE vendor_id=%s)","DELETE FROM log_products WHERE vendor_id=%s","DELETE FROM vendor_categories WHERE vendor_id=%s","DELETE FROM log_categories WHERE vendor_id=%s","DELETE FROM vendors WHERE user_id=%s"):
+   try:q(sql,(target,))
+   except Exception as e:print("VENDOR REMOVE",sql,repr(e),flush=True)
+  CACHE.pop(f"role:{target}",None);send(target,"🏪 You don comot as vendor. Your normal account and balance still dey, you fit apply again.")
+ elif action in("approve","reject"):
+  status="approved"if action=="approve"else"rejected"
+  q("UPDATE vendors SET status=%s,role='vendor' WHERE user_id=%s",(status,target));CACHE.pop(f"role:{target}",None);send(target,f"🏪 Vendor status: {status}.")
  return redirect("/admin/vendors")
 def due_ms(due):
  try:c=datetime.fromisoformat(str(due));c=c.replace(tzinfo=timezone.utc)if c.tzinfo is None else c;return int(c.timestamp()*1000)

@@ -1473,7 +1473,7 @@ def home_page():
   h+=f"<article class='card item' data-cat='{esc(c)}'><span class=tag>{esc(c)}</span><h3>{esc(t)}</h3><div class=price>₦{pr:,}</div><div class=muted>Stock: {esc(stk if ok else 0)}</div>{btn}</article>"
  h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
  h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');try{btn.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})}catch(x){};document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
- return page(uid,"Home","home",h)
+ return page(uid,"Nigerian No.1 Site for Cheapest Logs, Numbers & Boosting","home",h)
 @web.route("/product/<int:pid>")
 def product(pid):
   r=q("SELECT category,title,price,description FROM log_products WHERE id=%s AND status='active'",(pid,),1)

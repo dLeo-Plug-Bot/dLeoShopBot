@@ -1383,7 +1383,6 @@ CSS+="body{accent-color:#ffb800;-webkit-tap-highlight-color:transparent}button,i
 CSS+=".lm{display:none;position:fixed;inset:0;z-index:100;align-items:center;justify-content:center;padding:16px}.lm.open{display:flex}.lmback{position:absolute;inset:0;background:rgba(0,0,0,.78)}.lmcard{position:relative;width:100%;max-width:420px;max-height:92vh;overflow:auto;background:#121212;border:1px solid #2c2c2c;border-radius:22px;padding:22px 18px 18px;color:#fff}.lmx{position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;border:0;background:#1f1f1f;color:#fff;font-size:22px;line-height:1;cursor:pointer}.lmlogo{display:block;width:64px;height:64px;border-radius:50%;object-fit:cover;margin:0 auto 6px;background:#ffb800}.lmh{text-align:center;margin:4px 0 0;font-size:22px;color:#fff}.lmh b{color:#ffb800}.lmsub{text-align:center;color:#a9aaad;margin:4px 0 14px;font-size:14px}.lmerr{background:rgba(255,255,255,.12);color:#ffffff;border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}.lmtabs{display:flex;gap:6px;background:#050505;border:1px solid #262626;border-radius:14px;padding:4px;margin-bottom:6px}.lmtabs button{flex:1;border:0;border-radius:11px;padding:10px;background:transparent;color:#a9aaad;font-weight:800;font-size:14px;cursor:pointer}.lmtabs button.on{background:#ffb800;color:#050505}.lmor{display:flex;align-items:center;gap:10px;color:#6b6c70;font-size:12px;margin:14px 0 4px}.lmor:before,.lmor:after{content:'';flex:1;height:1px;background:#2c2c2c}.lmtg{display:block;text-align:center;background:#1f1f1f;color:#fff;border:1px solid #ffb800;padding:13px;border-radius:13px;font-weight:900;margin-top:8px;text-decoration:none}.lmnote{color:#a9aaad;font-size:12px;text-align:center;margin:10px 0 0}"
 # WhatsApp-style support (logo colours only)
 CSS+=".clist{margin-top:8px}.citem{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid #1c1c1c;color:#fff;text-decoration:none}.cav{width:50px;height:50px;border-radius:50%;object-fit:cover;flex:none;background:#ffb800}.cav2{display:flex;align-items:center;justify-content:center;background:#2c2c2c;color:#fff;font-weight:900;font-size:20px}.cmid{flex:1;min-width:0}.crow{display:flex;justify-content:space-between;align-items:center;gap:8px}.crow b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}.crow time{color:#a9aaad;font-size:12px;flex:none}.citem.unread time{color:#ffb800;font-weight:800}.cprev{color:#a9aaad;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.cbadge{flex:none;min-width:22px;height:22px;border-radius:11px;background:#ffb800;color:#050505;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 6px}.cst{display:inline-block;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;padding:2px 8px;border-radius:999px;margin:4px 4px 0 0;background:#1f1f1f;color:#c8c9cc}.cst-open{background:rgba(255,184,0,.14);color:#ffb800}.cst-closed{background:#1f1f1f;color:#a9aaad}"
-CSS+=".bexp{font-size:13px;font-style:italic;color:inherit;opacity:.7;padding:2px 0}"
 CSS+=".chatbody{padding:0;margin:0;background:#050505;overflow:hidden}.chat{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:760px;margin:auto;background:#050505;position:fixed;top:0;left:0;right:0}.chead{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#121212;border-bottom:1px solid #262626;flex:none}.cback{color:#fff;font-size:24px;font-weight:900;padding:4px 8px;text-decoration:none}.chav{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#ffb800;flex:none}.chav2{display:flex;align-items:center;justify-content:center;background:#2c2c2c;color:#fff;font-weight:900}.cname{flex:1;min-width:0}.cname b{display:block;color:#fff;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cname small{display:block;color:#a9aaad;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cact{background:#1f1f1f;color:#fff;border:1px solid #2c2c2c;border-radius:999px;padding:8px 12px;font-weight:800;font-size:12px;cursor:pointer;margin:0;text-decoration:none;display:inline-block}.cacts{display:flex;gap:6px;flex:none}.cacts form{margin:0}.cmsgs{flex:1;overflow-y:auto;padding:12px 10px 16px;-webkit-overflow-scrolling:touch}.cday{text-align:center;margin:12px 0}.cday span{display:inline-block;background:#1c1c1c;color:#c8c9cc;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px}.crow2{display:flex;align-items:flex-end;gap:6px;margin:4px 0}.crow2.mine{justify-content:flex-end}.bav{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none;background:#ffb800}.bav2{display:flex;align-items:center;justify-content:center;background:#2c2c2c;color:#fff;font-size:13px;font-weight:900}.bub{max-width:78%;padding:7px 10px 5px;border-radius:16px;font-size:15px;line-height:1.4;box-shadow:0 1px 1px rgba(0,0,0,.3);min-width:0}.mine .bub{border-bottom-right-radius:4px}.theirs .bub{border-bottom-left-radius:4px}.b-adm{background:#ffb800;color:#050505}.b-usr{background:#1f1f1f;color:#fff}.bname{font-size:12px;font-weight:900;margin-bottom:2px}.b-adm .bname{color:#050505}.b-usr .bname{color:#ffb800}.btxt{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.bmeta{display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:11px;margin-top:2px}.b-usr .bmeta{color:#a9aaad}.b-adm .bmeta{color:rgba(5,5,5,.65)}.tick{letter-spacing:-3px;padding-right:3px;font-weight:900}.b-usr .tick{color:#8b8c90}.b-usr .tick.read{color:#ffb800}.b-adm .tick{color:rgba(5,5,5,.4)}.b-adm .tick.read{color:#050505}.ccomp{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#050505;border-top:1px solid #1c1c1c;flex:none;margin:0}.ccomp textarea{flex:1;margin:0;resize:none;border-radius:22px;padding:11px 16px;min-height:44px;max-height:120px;background:#121212;color:#fff;border:1px solid #2c2c2c;font-size:16px;line-height:1.35}.csend{width:46px;height:46px;border-radius:50%;background:#ffb800;border:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;padding:0}.cempty{text-align:center;color:#a9aaad;font-size:14px;margin:30px 12px}"
 LOGIN_MODAL="""<div id=loginmodal class=lm><div class=lmback onclick='closeLogin()'></div><div class=lmcard role=dialog aria-modal=true aria-label='Log in'><button type=button class=lmx onclick='closeLogin()' aria-label=Close>&times;</button><img class=lmlogo src='/logo.webp?v=2' width=64 height=64 alt='DLEO PLUG'><h2 class=lmh>DLEO <b>PLUG</b></h2><p class=lmsub>Log in to continue. You'll come right back here.</p><p class=lmnote style='background:#161616;border:1px solid #ffb800;border-radius:10px;padding:10px;text-align:center'>✈️ <b>Recommended:</b> Sign up or log in with Telegram for faster access and to keep the same account and wallet on the bot and website.</p><div class=lmerr id=lmerr hidden></div><div class=lmtabs><button type=button id=tab-login class=on onclick="lmTab('login')">Log In</button><button type=button id=tab-register onclick="lmTab('register')">Create Account</button></div><form id=lm-login method=post action='/email-login'><input type=hidden name=next class=lmnext value='/'><label>Email</label><input type=email name=email required autocomplete=email><label>Password</label><input type=password name=password required autocomplete=current-password><button class=btn>Log In</button></form><form id=lm-register method=post action='/register' hidden><input type=hidden name=next class=lmnext value='/'><label>Username</label><input name=username required autocomplete=username maxlength=32><label>Email</label><input type=email name=email required autocomplete=email><label>Password</label><input type=password name=password required minlength=6 autocomplete=new-password><button class=btn>Create Account</button></form><div class=lmor><span>or</span></div><a class=lmtg href='https://t.me/dLeoShopBot?start=weblogin' target=_blank rel=noopener onclick='lmTg()'>✈️ Continue with Telegram</a><p class=lmnote>The bot opens and sends you a 🌐 Open Website button. Tap it to log in with the same Telegram account and wallet.</p></div></div>"""
 AUTH_JS="""<script>
@@ -1435,17 +1434,6 @@ def login_back(err,tab="login"):
  nxt=safe_next(request.form.get("next","/"));ref=urlparse(request.referrer or"")
  back=ref.path if ref.netloc in("",request.host)and ref.path and ref.path not in("/email-login","/register","/login")else"/"
  return redirect(back+"?login=1&lerr="+err+"&tab="+tab+"&next="+quote(nxt,safe=""))
-def ico(n):
- """Small yellow line icons for wallet/profile (match logo colours)."""
- p={"num":"<rect x='7' y='2.5' width='10' height='19' rx='2.5'/><path d='M11 18.5h2'/>","log":"<rect x='5' y='3' width='14' height='18' rx='2.5'/><path d='M8.5 8h7M8.5 12h7M8.5 16h4'/>","boost":"<path d='M5 19c1-3 2.5-4.5 4-5M14 4c3.5 0 6 2.5 6 6-1.8 3-5 6.5-9 8l-5-5c1.5-4 5-7.2 8-9z'/><circle cx='14.5' cy='9.5' r='1.6'/>","wallet":"<rect x='3' y='6' width='18' height='14' rx='3'/><path d='M3 10h18M16 15h2M6 6l9-3 1 3'/>","bell":"<path d='M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0'/>","ref":"<circle cx='9' cy='8' r='3.2'/><path d='M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3 3 0 0 1 0 5.8M18 14c1.7.6 2.8 2.2 3 5'/>","sup":"<path d='M4 14v-2a8 8 0 0 1 16 0v2'/><rect x='3' y='13' width='4' height='6' rx='1.5'/><rect x='17' y='13' width='4' height='6' rx='1.5'/><path d='M19 19c0 1.5-2 2.5-5 2.5'/>","dash":"<rect x='3.5' y='3.5' width='7' height='7' rx='1.5'/><rect x='13.5' y='3.5' width='7' height='7' rx='1.5'/><rect x='3.5' y='13.5' width='7' height='7' rx='1.5'/><rect x='13.5' y='13.5' width='7' height='7' rx='1.5'/>","mail":"<rect x='3' y='5.5' width='18' height='13' rx='2.5'/><path d='M3.5 7l8.5 6 8.5-6'/>","out":"<path d='M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9'/>","spent":"<rect x='3' y='6' width='18' height='14' rx='3'/><path d='M16 13h2'/>"}.get(n,"")
- return f"<svg viewBox='0 0 24 24' width=20 height=20 fill=none stroke='#ffb800' stroke-width=1.8 stroke-linecap=round stroke-linejoin=round aria-hidden=true>{p}</svg>"
-def short_naira(v):
- v=int(v or 0)
- if v>=1000000:return f"₦{v/1000000:.1f}".rstrip("0").rstrip(".")+"m"
- if v>=10000:return f"₦{v//1000}k"
- return f"₦{v:,}"
-CSS+=".pt{margin:14px 0 2px}.pt+.sub{margin-bottom:12px}.wbal{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;background:linear-gradient(135deg,#1c1c1c,#0b0b0b);border:1px solid #ffb800;border-radius:16px;padding:14px 16px;margin:0 0 14px;box-shadow:0 0 18px rgba(255,184,0,.12)}.wbal>div{min-width:0}.wbal small{display:block;color:#a9aaad;font-size:12px}.wbal strong{display:block;font-size:28px;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wbal .wsp{text-align:right;flex:none}.wbal .wsp b{color:#fff;font-size:14px}.wh{font-size:16px;margin:14px 0 8px;color:#fff}.wchips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 8px}.wchips button{background:#121212;border:1px solid #2c2c2c;color:#fff;border-radius:10px;padding:9px 2px;font-weight:800;font-size:13px;cursor:pointer;margin:0}.wchips button.on{background:#ffb800;border-color:#ffb800;color:#050505}.wfund .amtin{background:#121212;margin:0 0 8px;padding-right:10px}.wfund .amtin input{flex:1;min-width:0;padding:11px 8px}.wfund .amtin em{color:#6b6c70;font-style:normal;font-size:12px;flex:none}.wfund .btn{margin:0}.wsc{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 4px}.wsc a{display:flex;flex-direction:column;align-items:center;gap:6px;background:#121212;border:1px solid #262626;border-radius:14px;padding:12px 4px;font-size:12.5px;font-weight:700;color:#fff;text-decoration:none;text-align:center}.wsc a:active{border-color:#ffb800}.wtx .txr{border-radius:12px;margin:6px 0}.wtx .txr summary{padding:9px 12px;gap:10px}.wtx .txi{width:32px;height:32px;font-size:15px}.wtx .txm b{font-size:13.5px}.wtx .txm small,.wtx .txa small{font-size:11px}.wtx .txa b,.wtx .txa b.ok,.wtx .txa b.bad{color:#fff;font-size:13.5px}.wtx .txa small.sg{color:#22c55e}.wtx .txa small.sr{color:#ef4444}.wtx .txa small.sy{color:#ffb800}"
-CSS+=".prof .phead{padding:12px;margin:0 0 10px}.prof .cav.big{background:#ffb800;color:#050505;width:48px;height:48px}.prof .pm b{white-space:nowrap}.prof .pstats{margin:0 0 10px;gap:6px}.prof .pstats a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 2px;text-decoration:none;color:#fff;min-width:0}.prof .pstats b{font-size:15px;max-width:100%}.prof .pstats small{font-size:11px}.pmenu{background:#121212;border:1px solid #262626;border-radius:16px;overflow:hidden;margin:0 0 10px}.pmenu>a,.pmenu summary{display:flex;align-items:center;gap:12px;padding:11px 12px;border-bottom:1px solid #1f1f1f;color:#fff;text-decoration:none;min-width:0}.pmenu>a:last-child{border:0}.pmenu .pi{width:34px;height:34px;border-radius:10px;background:#1c1c1c;display:flex;align-items:center;justify-content:center;flex:none}.pmenu .pl{flex:1;min-width:0;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pmenu .pl small{display:block;color:#a9aaad;font-size:11.5px;font-weight:400;overflow:hidden;text-overflow:ellipsis}.pmenu .pb{flex:none;font-size:11.5px;font-weight:800;color:#ffb800;background:rgba(255,184,0,.1);border:1px solid rgba(255,184,0,.25);border-radius:999px;padding:2px 8px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pmenu .pc{flex:none;color:#6b6c70;font-size:18px;line-height:1;transition:transform .2s}.pmenu details summary{list-style:none;cursor:pointer;border:0}.pmenu details summary::-webkit-details-marker{display:none}.pmenu details[open] .pc{transform:rotate(90deg)}.pmenu details form{padding:0 12px 12px}.pmenu details .btn{margin-bottom:0}.plog{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;max-width:220px;margin:6px auto 12px;padding:10px;border:1px solid #2c2c2c;border-radius:12px;background:#121212;color:#c8c9cc;font-weight:700;font-size:14px;text-decoration:none}.plog:active{border-color:#ffb800}"
 def page(uid,title,active,body):
  b,s=bal(uid)if uid else(0,0)
  nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","🏠","Home"),("numbers","/numbers","📞","Numbers"),("boost","/boost","🚀","Boost"),("wallet","/wallet","💰","Wallet"),("profile","/profile","👤","Profile")])
@@ -1848,9 +1836,8 @@ def web_wallet():
  uid=web_uid()
  if not uid:return need_login()
  b,s=bal(uid)
- chips="".join(f"<button type=button onclick=\"var i=this.form.amount;i.value={a};this.parentNode.querySelectorAll('button').forEach(function(x){{x.className=''}});this.className='on'\">₦{a:,}</button>"for a in(500,1000,2000,5000))
- h=f"<h1 class=pt>Wallet</h1><p class=sub>Manage funds & transactions</p><section class=wbal><div><small>Wallet Balance</small><strong>₦{b:,}</strong></div><div class=wsp><small>Total spent</small><b>₦{s:,}</b></div></section><h3 class=wh>Add Money</h3><form class=wfund method=post action='/wallet/fund' onsubmit=\"var b=this.querySelector('button.btn');b.disabled=true;b.innerText='Generating account…'\"><div class=wchips>{chips}</div><div class=amtin><span>₦</span><input name=amount type=number min=100 inputmode=numeric required placeholder='Enter amount' aria-label='Amount (minimum ₦100)' oninput=\"this.form.querySelectorAll('.wchips button').forEach(function(x){{x.className=x.textContent.replace(/[^0-9]/g,'')==this.value?'on':''}},this)\"><em>Min ₦100</em></div><button class=btn>Get Account Number →</button></form><div class=wsc><a href='/my-numbers'>{ico('num')}My Numbers</a><a href='/my-logs'>{ico('log')}My Logs</a><a href='/my-boosts'>{ico('boost')}My Boost</a></div><h3 class=wh>Transaction History</h3><div class=wtx>"
- h+=tx_html(uid)+"</div>"
+ h=f"<section class=hero><small>Wallet Balance</small><strong>₦{b:,}</strong><span>Total spent ₦{s:,}</span></section><div class='card fund'><h3>Add Money</h3><p class=muted>Pay by bank transfer. Your wallet is credited automatically, even if you close the app.</p><form method=post action='/wallet/fund' onsubmit=\"var b=this.querySelector('button.btn');b.disabled=true;b.innerText='Generating account…'\"><div class=qamt>"+"".join(f"<button type=button onclick=\"var i=this.form.amount;i.value={a};i.focus()\">₦{a:,}</button>"for a in(500,1000,2000,5000))+"</div><label>Amount (minimum ₦100)</label><div class=amtin><span>₦</span><input name=amount type=number min=100 inputmode=numeric required placeholder='1000'></div><button class=btn>Get Account Number</button></form></div><div class=grid style='margin-top:12px'><a class=card href='/my-numbers'><span class=tag>Orders</span><h3>My Numbers</h3></a><a class=card href='/my-boosts'><span class=tag>Orders</span><h3>My Boost</h3></a><a class=card href='/my-logs'><span class=tag>Orders</span><h3>My Logs</h3></a><a class=card href='/refer'><span class=tag>Earn</span><h3>Refer & Earn 🎁</h3></a><a class=card href='/inbox'><span class=tag>Alerts</span><h3>Notifications 🔔</h3></a><a class=card href='/profile'><span class=tag>Account</span><h3>Profile</h3></a></div><h1>Transaction History</h1><p class=sub>Funding, purchases, refunds, admin credit/debit and referral bonus. Tap a row for details.</p>"
+ h+=tx_html(uid)
  return page(uid,"Wallet","wallet",h)
 @web.route("/wallet/fund",methods=["POST"])
 def web_wallet_fund():
@@ -1907,14 +1894,11 @@ def web_profile():
  bal(uid);r=q("SELECT COALESCE(u.balance,0),COALESCE(u.spent,0),u.username,u.email,(SELECT COUNT(*)FROM users WHERE ref_by=u.user_id),(SELECT COUNT(*)FROM log_stock WHERE buyer_id=u.user_id AND status='sold'),(SELECT COUNT(*)FROM number_orders WHERE user_id=u.user_id),(SELECT COUNT(*)FROM boost_orders WHERE user_id=u.user_id),(SELECT status FROM vendors WHERE user_id=u.user_id),FALSE FROM users u WHERE u.user_id=%s",(uid,),1)
  b,s,uname,uemail,refs,logs,nums,boosts,vst,adm=r;uname=uname or"";uemail=uemail or""
  link=f"https://t.me/dLeoShopBot?start={uid}";isadm=bool(adm or(uid>0 and uname.lower()==SUPER));rl="vendor"if vst=="approved"else"pending"if vst=="pending"else("admin"if isadm else"user");dash={"vendor":"Vendor Dashboard 🏪","pending":"Vendor Application Pending ⏳"}.get(rl,"Become a Vendor 🏪")
- n_in=inbox_unread(uid)
- dl,dt,db=("/admin","Admin Dashboard","Admin")if isadm else("/vendor",{"vendor":"Vendor Dashboard","pending":"Vendor Application"}.get(rl,"Become a Vendor"),{"vendor":"Vendor","pending":"Pending"}.get(rl,"New"))
- def row(href,ic,lab,badge="",extra=""):return f"<a href='{href}'{extra}><span class=pi>{ico(ic)}</span><span class=pl>{lab}</span>{f'<span class=pb>{badge}</span>'if badge else''}<span class=pc>›</span></a>"
- h=f"<h1 class=pt>Profile</h1><p class=sub>Account & settings</p><div class=prof><div class=phead><div class='cav cav2 big'>{esc((uname or '?')[:1].upper())}</div><div class=pm><b>@{esc(uname or 'user')}</b><small>ID {uid}{' • '+esc(uemail) if uemail else ''}</small></div><a class=pbal href='/wallet'><small>Balance</small><b>₦{b:,}</b></a></div>"
- h+=f"<div class=pstats><a href='/my-logs'><small>Logs</small><b>{logs:,}</b></a><a href='/my-numbers'><small>Numbers</small><b>{nums:,}</b></a><a href='/my-boosts'><small>Boosts</small><b>{boosts:,}</b></a><a href='/wallet'><small>Spent</small><b>{short_naira(s)}</b></a></div>"
- h+="<div class=pmenu>"+row("/wallet","wallet","Wallet",f"₦{b:,}")+row("/inbox","bell","Notifications",f"{n_in if n_in<100 else '99+'}"if n_in else"")+row("/refer","ref","Refer & Earn","Earn ₦100")+row("/support","sup","Support","", " onclick='return window.openChat?openChat():true'")+row(dl,"dash",dt,db)+"</div>"
- h+=f"<div class=pmenu><details><summary><span class=pi>{ico('mail')}</span><span class=pl>Email Login<small>{esc(uemail) if uemail else 'Add email & password to log in without Telegram'}</small></span><span class=pc>›</span></summary><form method=post action='/set-email'><label>Email</label><input type=email name=email required value='{esc(uemail)}'><label>Password</label><input type=password name=password required minlength=6><button class=btn>Save Email & Password</button></form></details></div>"
- h+=f"<a class=plog href='/logout'>{ico('out')}Log Out</a></div>{INSTALL_CARD}"
+ dashbtn="<a class=btn href='/admin'>Admin Dashboard 🛡️</a>"if isadm else f"<a class=btn href='/vendor'>{dash}</a>"
+ h=f"<div class=phead><div class='cav cav2 big'>{esc((uname or '?')[:1].upper())}</div><div class=pm><b>@{esc(uname or 'user')}</b><small>ID {uid}{' • '+esc(uemail) if uemail else ''}</small></div><a class=pbal href='/wallet'><small>Balance</small><b>₦{b:,}</b></a></div>"
+ h+=f"<div class=pstats><a href='/my-logs'><b>{logs}</b><small>Logs</small></a><a href='/my-numbers'><b>{nums}</b><small>Numbers</small></a><a href='/my-boosts'><b>{boosts}</b><small>Boosts</small></a><a href='/wallet'><b>₦{s:,}</b><small>Spent</small></a></div>"
+ h+=f"<div class=menu><a href='/wallet'><span>💰</span><div><b>Wallet</b><small>Add money • transactions</small></div></a><a href='/inbox'><span>🔔</span><div><b>Notifications</b><small>Wallet, orders, restock, news</small></div></a><a href='/refer'><span>🎁</span><div><b>Refer & Earn</b><small>{refs} referred • ₦100 per first funding</small></div></a><a href='/support' onclick='return window.openChat?openChat():true'><span>🎧</span><div><b>Support</b><small>Chat with us</small></div></a></div>{INSTALL_CARD}"
+ h+=f"<details class='card fold'{'' if uemail else ' open'}><summary><b>🔐 Email Login</b><small class=muted>{'Change email or password' if uemail else 'Add email & password to log in without Telegram'}</small></summary><form method=post action='/set-email'><label>Email</label><input type=email name=email required value='{esc(uemail)}'><label>Password</label><input type=password name=password required minlength=6><button class=btn>Save Email & Password</button></form></details>{dashbtn}<a class='btn btn2' href='/logout'>Log Out 🚪</a>"
  return page(uid,"Profile","profile",h)
 @web.route("/logout")
 def web_logout():
@@ -1986,7 +1970,7 @@ def support_init():
  q("CREATE TABLE IF NOT EXISTS support_messages(id SERIAL PRIMARY KEY,ticket_id INT,sender_id BIGINT,is_admin BOOLEAN DEFAULT FALSE,message TEXT,created_at TEXT)")
  for c in("updated_at TEXT","source TEXT"):q(f"ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS {c}")
  # no DEFAULT on purpose: old messages stay NULL = already read, so nobody gets a flood of old unread badges
- for c in("read_by_admin BOOLEAN","read_by_user BOOLEAN","media_url TEXT","media_type TEXT","media_poster TEXT","media_public_id TEXT","media_uploaded_at TEXT","media_expired BOOLEAN"):q(f"ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS {c}")
+ for c in("read_by_admin BOOLEAN","read_by_user BOOLEAN","media_url TEXT","media_type TEXT","media_poster TEXT"):q(f"ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS {c}")
  q("ALTER TABLE support_map ADD COLUMN IF NOT EXISTS ticket_id INT")
  q("CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages(ticket_id)")
  q("CREATE INDEX IF NOT EXISTS support_tickets_user_idx ON support_tickets(user_id)")
@@ -2014,7 +1998,6 @@ def cld_cfg():
  c,k,x=[(os.getenv(n)or"").strip()for n in("CLOUDINARY_CLOUD_NAME","CLOUDINARY_API_KEY","CLOUDINARY_API_SECRET")]
  return(c,k,x)if c and k and x else None
 CLD_FOLDER="dleoplug/support"
-SUP_MAX=20*1024*1024;SUP_KEEP_DAYS=30
 def cld_sign(params,secret):
  return hashlib.sha1(("&".join(f"{k}={params[k]}"for k in sorted(params))+secret).encode()).hexdigest()
 def cld_media(f):
@@ -2025,14 +2008,11 @@ def cld_media(f):
  c,_,sec=cfg
  if not hmac.compare_digest(hashlib.sha1(f"public_id={pid}&version={ver}{sec}".encode()).hexdigest(),sig):return None
  b=f"https://res.cloudinary.com/{c}/{rt}/upload"
- try:sz=int(f.get("media_bytes")or 0)
- except Exception:sz=0
- if sz>SUP_MAX:return None  # 20MB limit for photos and videos
- if rt=="image":return{"url":f"{b}/f_auto,q_auto,c_limit,w_1600/v{ver}/{pid}","type":"image","poster":"","pid":pid}
+ if rt=="image":return{"url":f"{b}/f_auto,q_auto,c_limit,w_1600/v{ver}/{pid}","type":"image","poster":""}
  try:big=int(f.get("media_bytes")or 0)>40*1024*1024
  except Exception:big=False
  url=f"{b}/v{ver}/{pid}.{fmt or 'mp4'}"if big else f"{b}/q_auto,vc_auto,c_limit,w_720/v{ver}/{pid}.mp4"
- return{"url":url,"type":"video","poster":f"{b}/so_0,c_limit,w_480,q_auto/v{ver}/{pid}.jpg","pid":pid}
+ return{"url":url,"type":"video","poster":f"{b}/so_0,c_limit,w_480,q_auto/v{ver}/{pid}.jpg"}
 def media_label(m):return("📷 Photo"if m and m.get("type")=="image"else"🎥 Video")if m else""
 def sup_text(msg,m):
  """Text for Telegram/admin alerts: caption + the photo/video link."""
@@ -2059,7 +2039,7 @@ def sup_notify(tid,uid,body,head,subj=None):
 def sup_add(tid,sender,is_admin,text,media=None):
  """Save one chat message (text and/or one photo/video). A user message re-opens a closed ticket."""
  m=media or{}
- mid=q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at,read_by_admin,read_by_user,media_url,media_type,media_poster,media_public_id,media_uploaded_at)VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)RETURNING id",(tid,sender,bool(is_admin),text,now(),bool(is_admin),not is_admin,m.get("url"),m.get("type"),m.get("poster"),m.get("pid"),now()if m.get("url")else None),1)[0]
+ mid=q("INSERT INTO support_messages(ticket_id,sender_id,is_admin,message,created_at,read_by_admin,read_by_user,media_url,media_type,media_poster)VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)RETURNING id",(tid,sender,bool(is_admin),text,now(),bool(is_admin),not is_admin,m.get("url"),m.get("type"),m.get("poster")),1)[0]
  q("UPDATE support_tickets SET updated_at=%s"+(""if is_admin else",status='open'")+" WHERE id=%s",(now(),tid))
  return mid
 def sup_new(uid,subj,text,source="web",media=None):
@@ -2106,11 +2086,11 @@ def sup_poll(tid,admin):
  try:after=int(request.args.get("after",0)or 0)
  except Exception:after=0
  if request.args.get("seen"):sup_mark(tid,admin)
- rows=q("SELECT id,is_admin,message,created_at,media_url,media_type,media_poster,COALESCE(media_expired,FALSE)FROM support_messages WHERE ticket_id=%s AND id>%s ORDER BY id LIMIT 500",(tid,after))or[]
+ rows=q("SELECT id,is_admin,message,created_at,media_url,media_type,media_poster FROM support_messages WHERE ticket_id=%s AND id>%s ORDER BY id LIMIT 500",(tid,after))or[]
  # highest id of the viewer's own messages that the other side has read (NULL = old message = read)
  lr=q("SELECT COALESCE(MAX(id),0)FROM support_messages WHERE ticket_id=%s AND is_admin=%s AND COALESCE("+("read_by_user"if admin else"read_by_admin")+",TRUE)",(tid,bool(admin)),1)[0]
  st=q("SELECT status FROM support_tickets WHERE id=%s",(tid,),1)
- return{"msgs":[{"id":i,"me":bool(a)==bool(admin),"admin":bool(a),"text":m or"","at":c or"","media":""if ex else(mu or""),"mt":mt or"","poster":""if ex else(mp or""),"expired":bool(ex)}for i,a,m,c,mu,mt,mp,ex in rows],"lastread":lr,"status":st[0]if st else""}
+ return{"msgs":[{"id":i,"me":bool(a)==bool(admin),"admin":bool(a),"text":m or"","at":c or"","media":mu or"","mt":mt or"","poster":mp or""}for i,a,m,c,mu,mt,mp in rows],"lastread":lr,"status":st[0]if st else""}
 def sup_list(uid=None,admin=False,st=""):
  un="m.is_admin=FALSE AND m.read_by_admin=FALSE"if admin else"m.is_admin=TRUE AND m.read_by_user=FALSE"
  sql=("SELECT t.id,t.subject,t.status,t.user_id,u.username,l.message,l.created_at,l.is_admin,(SELECT COUNT(*)FROM support_messages m WHERE m.ticket_id=t.id AND "+un+"),COALESCE(t.source,'web'),t.created_at "
@@ -2144,7 +2124,7 @@ var row=el('div','crow2 '+(m.me?'mine':'theirs'));
 if(!m.me){var av;if(m.admin){av=el('img','bav');av.src=LOGO;av.alt=''}else{av=el('div','bav bav2',(OTHER||'?').charAt(0).toUpperCase())}row.appendChild(av)}
 var b=el('div','bub '+(m.admin?'b-adm':'b-usr'));
 if(!m.me)b.appendChild(el('div','bname',m.admin?'DLEO PLUG Support':'@'+OTHER));
-if(m.expired){b.appendChild(el('div','bexp',m.mt=='video'?'🎥 Video expired':'📷 Photo expired'))}else if(m.media){var mw=el('div','bmedia');if(m.mt=='video'){var v=document.createElement('video');v.controls=true;v.preload='none';v.setAttribute('playsinline','');if(m.poster)v.poster=m.poster;v.src=m.media;mw.appendChild(v)}else{var im=document.createElement('img');im.loading='lazy';im.decoding='async';im.alt='Photo';im.src=m.media.replace('w_1600','w_600');im.onclick=function(){var l=document.getElementById('lbox');l.innerHTML='';var big=document.createElement('img');big.src=m.media;l.appendChild(big);l.hidden=false};mw.appendChild(im)}b.appendChild(mw);if(!m.text)b.className+=' bonly'}
+if(m.media){var mw=el('div','bmedia');if(m.mt=='video'){var v=document.createElement('video');v.controls=true;v.preload='none';v.setAttribute('playsinline','');if(m.poster)v.poster=m.poster;v.src=m.media;mw.appendChild(v)}else{var im=document.createElement('img');im.loading='lazy';im.decoding='async';im.alt='Photo';im.src=m.media.replace('w_1600','w_600');im.onclick=function(){var l=document.getElementById('lbox');l.innerHTML='';var big=document.createElement('img');big.src=m.media;l.appendChild(big);l.hidden=false};mw.appendChild(im)}b.appendChild(mw);if(!m.text)b.className+=' bonly'}
 if(m.text)b.appendChild(el('div','btxt',m.text));
 var meta=el('div','bmeta');meta.appendChild(el('span','',hm(d)));
 if(m.me){var tk=el('span','tick','✓✓');tk.setAttribute('data-id',m.id);if(m.id<=lastRead)tk.className+=' read';meta.appendChild(tk)}
@@ -2162,13 +2142,13 @@ document.getElementById('pclear').onclick=function(){if(!busy)clearPick()};
 var at=document.getElementById('attach');if(at)at.onclick=function(){if(!busy)fileIn.click()};
 fileIn.onchange=function(){var f=fileIn.files&&fileIn.files[0];if(!f)return;var isV=VIDT.test(f.type)||/[.](mp4|mov|webm|3gp)$/i.test(f.name),isI=IMGT.test(f.type)||/[.](jpe?g|png|webp|gif|heic|heif)$/i.test(f.name);
  if(!isV&&!isI){alert('Only photos (JPG, PNG, WEBP, GIF, HEIC) and videos (MP4, MOV, WEBM, 3GP) can be sent.');fileIn.value='';return}
- if(isV&&f.size>20*1024*1024){alert('Video is too large. Maximum is 20MB.');fileIn.value='';return}
+ if(isV&&f.size>50*1024*1024){alert('Video is too large. Maximum is 50MB.');fileIn.value='';return}
  if(isI&&f.size>20*1024*1024){alert('Photo is too large. Maximum is 20MB.');fileIn.value='';return}
  picked={file:f,kind:isV?'video':'image'};var th=document.getElementById('pthumb');th.innerHTML='';var u=URL.createObjectURL(f);
  if(isV){var v=document.createElement('video');v.src=u;v.muted=true;v.preload='metadata';th.appendChild(v)}else{var i=document.createElement('img');i.src=u;th.appendChild(i)}
  document.getElementById('pname').textContent=(isV?'🎥 ':'📷 ')+f.name;setStat((f.size/1048576).toFixed(1)+' MB • tap send',0);pbar.hidden=false;box.focus()};
 function shrink(f){if(!/^image.(jpeg|png|webp)$/.test(f.type))return Promise.resolve(f);return new Promise(function(res){var im=new Image();im.onload=function(){var w=im.naturalWidth,h=im.naturalHeight,r=Math.min(1,1600/Math.max(w,h));if(r==1&&f.size<700000){res(f);return}var c=document.createElement('canvas');c.width=Math.round(w*r);c.height=Math.round(h*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.toBlob(function(b){res(b&&b.size<f.size?b:f)},'image/jpeg',0.82)};im.onerror=function(){res(f)};im.src=URL.createObjectURL(f)})}
-function upload(p){var fd0=new FormData();fd0.append('kind',p.kind);return fetch('/support/media/sign',{method:'POST',body:fd0,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(sg){if(!sg.ok)throw new Error(sg.error||'Upload not available');return(p.kind=='image'?shrink(p.file):Promise.resolve(p.file)).then(function(f){if(f.size>20*1024*1024)throw new Error((p.kind=='video'?'Video':'Photo')+' is too large. Maximum is 20MB.');return new Promise(function(res,rej){var fd=new FormData();fd.append('file',f,p.file.name);fd.append('api_key',sg.api_key);fd.append('timestamp',sg.timestamp);fd.append('signature',sg.signature);fd.append('folder',sg.folder);var x=new XMLHttpRequest();x.open('POST',sg.url);x.upload.onprogress=function(e){if(e.lengthComputable)setStat('Uploading '+Math.round(e.loaded/e.total*100)+'%',Math.round(e.loaded/e.total*100))};x.onload=function(){try{var j=JSON.parse(x.responseText)}catch(z){j={}}if(x.status==200&&j.public_id)res({j:j,size:f.size});else rej(new Error((j.error&&j.error.message)||'Upload failed'))};x.onerror=function(){rej(new Error('Upload failed. Check your connection.'))};x.send(fd)})})})}
+function upload(p){var fd0=new FormData();fd0.append('kind',p.kind);return fetch('/support/media/sign',{method:'POST',body:fd0,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(sg){if(!sg.ok)throw new Error(sg.error||'Upload not available');return(p.kind=='image'?shrink(p.file):Promise.resolve(p.file)).then(function(f){return new Promise(function(res,rej){var fd=new FormData();fd.append('file',f,p.file.name);fd.append('api_key',sg.api_key);fd.append('timestamp',sg.timestamp);fd.append('signature',sg.signature);fd.append('folder',sg.folder);var x=new XMLHttpRequest();x.open('POST',sg.url);x.upload.onprogress=function(e){if(e.lengthComputable)setStat('Uploading '+Math.round(e.loaded/e.total*100)+'%',Math.round(e.loaded/e.total*100))};x.onload=function(){try{var j=JSON.parse(x.responseText)}catch(z){j={}}if(x.status==200&&j.public_id)res({j:j,size:f.size});else rej(new Error((j.error&&j.error.message)||'Upload failed'))};x.onerror=function(){rej(new Error('Upload failed. Check your connection.'))};x.send(fd)})})})}
 function post(f,t){return fetch(BASE,{method:'POST',body:f,headers:{'X-Requested-With':'fetch'},credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.json().catch(function(){return{}})}).then(function(d){if(d&&d.tid&&BASE.slice(-4)=='/new'){BASE=(ADMIN?'/admin/support/':'/support/')+d.tid;loaded=false}busy=false;sb.disabled=false;poll(true)})}
 function send(){var t=box.value.trim();if((!t&&!picked)||busy)return;busy=true;sb.disabled=true;var e=document.getElementById('empty');if(e)e.remove();var f=new FormData();f.append('message',t);
  if(!picked){box.value='';grow();post(f,t).catch(function(){busy=false;sb.disabled=false;box.value=t;grow();alert('Message not sent. Check your connection and try again.')});return}
@@ -3262,49 +3242,8 @@ def tx_html(uid,limit=100):
   elif k=="pay"and e.get("pending"):d=f"<p class=muted>Waiting for your transfer.</p><a class='sbtn y' href='/wallet/check/{esc(e['ref'])}'>✅ Check Payment</a><a class=sbtn href='/wallet/cancel/{esc(e['ref'])}' onclick=\"return confirm('Cancel this funding?')\">❌ Cancel</a>"
   else:d="<p class=muted>No extra details.</p>"
   cl="ok"if x["amt"]>0 else"bad"if x["amt"]<0 else"muted"
-  h+=f"<details class=txr><summary><span class=txi>{x['icon']}</span><div class=txm><b>{esc(x['title'])}</b><small>{esc(x['date'])}</small></div><div class=txa><b class={cl}>{esc(x['amt_txt'])}</b><small class={'sg'if x['status']in('Successful','Completed','Success','Delivered','Refunded')else'sr'if x['status']in('Failed','Canceled','Cancelled','Rejected','Expired')else'sy'}>{esc(x['status'])}</small></div></summary><div class=txd>{d}</div></details>"
+  h+=f"<details class=txr><summary><span class=txi>{x['icon']}</span><div class=txm><b>{esc(x['title'])}</b><small>{esc(x['date'])}</small></div><div class=txa><b class={cl}>{esc(x['amt_txt'])}</b><small>{esc(x['status'])}</small></div></summary><div class=txd>{d}</div></details>"
  return h+COPY_JS
-# ---------- Support media 30-day auto-wipe ----------
-def _sup_pid(pid,url):
- """Cloudinary public_id of a support photo/video. Old messages: read it from the saved link. Only the support folder."""
- p=(pid or"").strip()
- if not p and url:
-  m=re.search(r"/upload/(?:[^/]+/)*?v\d+/(.+?)(?:\.[A-Za-z0-9]{2,5})?$",str(url))
-  p=m.group(1)if m else""
- return p if p.startswith(CLD_FOLDER+"/")and re.fullmatch(r"[A-Za-z0-9_\-/]+",p)else""
-def cld_destroy(pid,rt):
- """Delete one file from Cloudinary. True when it is gone (deleted now or already missing)."""
- cfg=cld_cfg()
- if not cfg:return False
- c,k,sec=cfg;ts=str(int(time.time()));p={"public_id":pid,"timestamp":ts,"invalidate":"true"}
- r=requests.post(f"https://api.cloudinary.com/v1_1/{c}/{rt}/destroy",data={**p,"api_key":k,"signature":cld_sign(p,sec)},timeout=20)
- j=r.json()if r.content else{}
- return r.status_code==200 and j.get("result")in("ok","not found")
-def sup_media_cleanup():
- """Delete support photos/videos older than 30 days from Cloudinary, then mark the message expired. Failures stay for tomorrow."""
- support_init();cut=(datetime.now(timezone.utc)-timedelta(days=SUP_KEEP_DAYS)).isoformat();done=fail=0
- rows=q("SELECT id,media_public_id,media_url,media_type FROM support_messages WHERE media_url IS NOT NULL AND COALESCE(media_expired,FALSE)=FALSE AND COALESCE(media_uploaded_at,created_at)<%s ORDER BY id LIMIT 500",(cut,))or[]
- for i,pid,url,mt in rows:
-  p=_sup_pid(pid,url);rt="video"if mt=="video"else"image"
-  if not p:continue  # not in the support folder: never touched
-  try:ok=cld_destroy(p,rt)
-  except Exception as e:ok=False;print("SUPPORT MEDIA DELETE",i,repr(e),flush=True)
-  if ok:q("UPDATE support_messages SET media_expired=TRUE,media_url=NULL,media_poster=NULL,media_public_id=%s WHERE id=%s",(p,i));done+=1
-  else:fail+=1;print("SUPPORT MEDIA DELETE FAILED",i,"retry tomorrow",flush=True)
- print(f"SUPPORT MEDIA CLEANUP: {done} expired, {fail} failed",flush=True)
-def sup_media_loop():
- time.sleep(180)
- while 1:
-  try:
-   if DB and cld_cfg():
-    last=float(sget("SUP_MEDIA_CLEAN","0")or 0)
-    if time.time()-last>=86400:
-     # Mark the run complete only after cleanup succeeds. If Cloudinary or the
-     # database fails, leave the previous timestamp so the next hourly pass retries.
-     sup_media_cleanup()
-     sset("SUP_MEDIA_CLEAN",str(int(time.time())))
-  except Exception as e:print("SUPPORT MEDIA CLEANUP",repr(e),flush=True)
-  time.sleep(3600)
 # ---------- Maintenance ----------
 def maint_on():
  try:
@@ -3737,7 +3676,7 @@ def main():
  try:init();support_init();init2()
  except Exception as e:print("DB INIT FAILED",repr(e),flush=True)
  threading.Thread(target=lambda:web.run(host="0.0.0.0",port=int(os.getenv("PORT","10000"))),daemon=True).start()
- threading.Thread(target=low_loop,daemon=True).start();threading.Thread(target=payout_loop,daemon=True).start();threading.Thread(target=pay_loop,daemon=True).start();threading.Thread(target=monitor_loop,daemon=True).start();threading.Thread(target=sup_media_loop,daemon=True).start()
+ threading.Thread(target=low_loop,daemon=True).start();threading.Thread(target=payout_loop,daemon=True).start();threading.Thread(target=pay_loop,daemon=True).start();threading.Thread(target=monitor_loop,daemon=True).start()
  threading.Thread(target=countries,daemon=True).start();threading.Thread(target=services,daemon=True).start();threading.Thread(target=suj_test_print,daemon=True).start()
  if not TOKEN:
   print("WARNING: env BOT_TOKEN is MISSING - Telegram bot is off, website keeps running.",flush=True)

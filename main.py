@@ -2157,7 +2157,7 @@ def dash_vendor_action(target,action):
   for sql in("DELETE FROM log_stock WHERE product_id IN (SELECT id FROM log_products WHERE vendor_id=%s)","DELETE FROM log_products WHERE vendor_id=%s","DELETE FROM vendor_categories WHERE vendor_id=%s","DELETE FROM log_categories WHERE vendor_id=%s","DELETE FROM vendors WHERE user_id=%s"):
    try:q(sql,(target,))
    except Exception as e:print("VENDOR REMOVE",sql,repr(e),flush=True)
-  CACHE.pop(f"role:{target}",None);send(target,"🏪 You don comot as vendor. Your normal account and balance still dey, you fit apply again.")
+  CACHE.pop(f"role:{target}",None);send(target,"🏪 You have been removed as a vendor. This may be due to incorrect details or listing unauthorized or incorrect products. Please review everything carefully before applying again. Your buyer profile and balance remain active.")
  elif action in("approve","reject"):
   status="approved"if action=="approve"else"rejected"
   q("UPDATE vendors SET status=%s,role='vendor' WHERE user_id=%s",(status,target));CACHE.pop(f"role:{target}",None);send(target,f"🏪 Vendor status: {status}.")

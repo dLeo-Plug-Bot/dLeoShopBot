@@ -3298,7 +3298,11 @@ def sup_media_loop():
   try:
    if DB and cld_cfg():
     last=float(sget("SUP_MEDIA_CLEAN","0")or 0)
-    if time.time()-last>=86400:sset("SUP_MEDIA_CLEAN",str(int(time.time())));sup_media_cleanup()
+    if time.time()-last>=86400:
+     # Mark the run complete only after cleanup succeeds. If Cloudinary or the
+     # database fails, leave the previous timestamp so the next hourly pass retries.
+     sup_media_cleanup()
+     sset("SUP_MEDIA_CLEAN",str(int(time.time())))
   except Exception as e:print("SUPPORT MEDIA CLEANUP",repr(e),flush=True)
   time.sleep(3600)
 # ---------- Maintenance ----------

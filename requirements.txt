@@ -3,3 +3,4 @@ requests
 Flask
 psycopg[binary]
 gunicorn
+pywebpush

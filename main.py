@@ -463,14 +463,23 @@ def suj_parse_stock(d):
   out.append((str(aid)[:80],str(lab or f"Stock #{i}")[:120],"\n".join(lines)[:1500]))
  return out
 def suj_stock(pid):
- """Public preview options for one Sujan product (GET /products/{id}/stock). Returns [(stock_id,label,preview_text)]. Never returns login details."""
+ """Try every Sujan preview endpoint variant until one answers 200."""
  def f():
   if not SUJK:return[]
-  c,d=suj_raw(f"/products/{pid}/stock")
-  if c!=200:print("SUJAN STOCK HTTP",c,str(suj_mask(d))[:300],flush=True);return[]
-  out=suj_parse_stock(d);rows=suj_stock_rows(d)
-  if rows and not out:print("SUJAN STOCK: got",len(rows),"rows but none parsed. First keys:",list(rows[0].keys())[:20]if isinstance(rows[0],dict)else type(rows[0]).__name__,flush=True)
-  return out
+  paths=[f"/products/{pid}/stock",f"/products/{pid}/stocks",f"/products/{pid}/inventory",f"/products/{pid}/accounts",f"/products/{pid}/preview",f"/products/{pid}/options",f"/stock/{pid}",f"/inventory/{pid}",f"/products/stock/{pid}"]
+  for path in paths:
+   c,d=suj_raw(path);print("SUJAN STOCK TRY",path,c,flush=True)
+   if c==200:
+    out=suj_parse_stock(d)
+    if out:return out
+  for base in("https://api.sujanlogsmarketplace.com/reseller/v1","https://api.sujanlogsmarketplace.com/api/v1","https://api.sujanlogsmarketplace.com/v1/reseller"):
+   try:
+    r=requests.get(f"{base}/products/{pid}/stock",headers=SUJH,timeout=20);print("SUJAN STOCK TRY",base,r.status_code,flush=True)
+    if r.status_code==200:
+     out=suj_parse_stock(r.json())
+     if out:return out
+   except Exception as e:print("SUJAN STOCK TRY ERR",base,repr(e),flush=True)
+  return[]
  return cached(f"suj_stock:{pid}",f,45,stale=True)
 SUJ_PICK_FIELD="inventory_item_ids"  # Sujan docs: POST /orders {"product_id":12,"inventory_item_ids":[1045,1046]}
 def suj_pick_field():return SUJ_PICK_FIELD  # fixed in code; any old saved setting is ignored

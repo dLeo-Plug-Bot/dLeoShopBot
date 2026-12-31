@@ -463,24 +463,21 @@ def suj_parse_stock(d):
   out.append((str(aid)[:80],str(lab or f"Stock #{i}")[:120],"\n".join(lines)[:1500]))
  return out
 def suj_stock(pid):
- """Try every Sujan preview endpoint variant until one answers 200."""
+ """Try Sujan preview endpoints in parallel, cache result 5 minutes."""
  def f():
   if not SUJK:return[]
-  paths=[f"/products/{pid}/stock",f"/products/{pid}/stocks",f"/products/{pid}/inventory",f"/products/{pid}/accounts",f"/products/{pid}/preview",f"/products/{pid}/options",f"/stock/{pid}",f"/inventory/{pid}",f"/products/stock/{pid}"]
-  for path in paths:
-   c,d=suj_raw(path);print("SUJAN STOCK TRY",path,c,flush=True)
-   if c==200:
-    out=suj_parse_stock(d)
-    if out:return out
-  for base in("https://api.sujanlogsmarketplace.com/reseller/v1","https://api.sujanlogsmarketplace.com/api/v1","https://api.sujanlogsmarketplace.com/v1/reseller"):
+  from concurrent.futures import ThreadPoolExecutor
+  urls=[f"{SUJ}/products/{pid}/stock",f"{SUJ}/products/{pid}/stocks",f"{SUJ}/products/{pid}/inventory",f"{SUJ}/products/{pid}/accounts",f"{SUJ}/products/{pid}/preview",f"{SUJ}/products/{pid}/options",f"{SUJ}/stock/{pid}",f"{SUJ}/inventory/{pid}","https://api.sujanlogsmarketplace.com/reseller/v1/products/%s/stock"%pid,"https://api.sujanlogsmarketplace.com/api/v1/products/%s/stock"%pid]
+  def one(u):
    try:
-    r=requests.get(f"{base}/products/{pid}/stock",headers=SUJH,timeout=20);print("SUJAN STOCK TRY",base,r.status_code,flush=True)
-    if r.status_code==200:
-     out=suj_parse_stock(r.json())
-     if out:return out
-   except Exception as e:print("SUJAN STOCK TRY ERR",base,repr(e),flush=True)
+    r=requests.get(u,headers=SUJH,timeout=8);print("SUJAN STOCK TRY",u,r.status_code,flush=True)
+    return suj_parse_stock(r.json())if r.status_code==200 else[]
+   except Exception:return[]
+  with ThreadPoolExecutor(max_workers=10)as ex:
+   for out in ex.map(one,urls):
+    if out:return out
   return[]
- return cached(f"suj_stock:{pid}",f,45,stale=True)
+ return cached(f"suj_stock:{pid}",f,300,stale=True)
 SUJ_PICK_FIELD="inventory_item_ids"  # Sujan docs: POST /orders {"product_id":12,"inventory_item_ids":[1045,1046]}
 def suj_pick_field():return SUJ_PICK_FIELD  # fixed in code; any old saved setting is ignored
 URL_RE=re.compile(r"(https?://[^\s<>'\"]+)")

@@ -262,7 +262,7 @@ def plat_of(s):
  for p in PLAT[:-1]:
   if p.lower()in t:return p
  return"Other"
- PLAT_ICON={
+PLAT_ICON={
  "Instagram":"https://cdn.simpleicons.org/instagram",
  "TikTok":"https://cdn.simpleicons.org/tiktok/ffffff",
  "WhatsApp":"https://cdn.simpleicons.org/whatsapp",

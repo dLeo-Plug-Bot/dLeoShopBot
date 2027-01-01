@@ -1644,25 +1644,122 @@ def web_poll_num(oid):
 @web.route("/numbers")
 def web_numbers():
  uid=web_uid()
- s=request.args.get("q","").strip().lower();cs=[c for c in countries()if not s or s in label(c).lower()or s in c]
- h=f"<h1>Buy Numbers</h1><p class=sub>Choose country. Real numbers, live prices.</p><form><input name=q value='{esc(s)}' placeholder='Search country...'></form><a class=list href='/my-numbers'><b>My Numbers</b><div class=muted>View codes and active orders</div></a><div class=grid>"
- for c in cs[:80]:h+=f"<a class=card href='/numbers/{esc(c)}'><span class=tag>Country</span><h3>{esc(label(c))}</h3><div class=muted>Tap to choose platform</div></a>"
- return page(uid,"Numbers","numbers",h+"</div>")
-@web.route("/numbers/<country>")
-def web_number_products(country):
- uid=web_uid()
- s=request.args.get("q","").strip().lower();ps=[p for p in products(country)if not s or s in label(p).lower()or s in p]
- h=f"<h1>{esc(label(country))}</h1><p class=sub>Choose platform.</p><form><input name=q value='{esc(s)}' placeholder='Search platform...'></form><div class=grid>"
- for p in ps[:80]:h+=f"<a class=card href='/numbers/{esc(country)}/{esc(p)}'><span class=tag>Platform</span><h3>{esc(label(p))}</h3><div class=muted>See live servers and prices</div></a>"
- return page(uid,"Numbers","numbers",h+"</div>")
-@web.route("/numbers/<country>/<product>")
-def web_number_opts(country,product):
- uid=web_uid()
- opts,ops=num_opts(country,product);h=f"<h1>{esc(label(country))} {esc(label(product))}</h1><p class=sub>{('Balance ₦'+format(bal(uid)[0],',')+'. ')if uid else''}Choose server.</p>"
- if not opts:h+="<div class=card>Not available right now. Try another country or platform.</div>"
- for i,(server,price)in enumerate(opts):
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(server)}</span><div class=price>₦{price:,}</div><form method=post action='/numbers/buy' onsubmit=\"return confirm('Buy this number for ₦{price:,}?')\"><input type=hidden name=country value='{esc(country)}'><input type=hidden name=product value='{esc(product)}'><input type=hidden name=idx value='{i}'><button class=btn>Buy Number</button></form></div>"
+ fl={"usa":"🇺🇸","england":"🇬🇧","canada":"🇨🇦","australia":"🇦🇺","germany":"🇩🇪","france":"🇫🇷","netherlands":"🇳🇱","spain":"🇪🇸","italy":"🇮🇹","india":"🇮🇳","nigeria":"🇳🇬","brazil":"🇧🇷","indonesia":"🇮🇩","philippines":"🇵🇭","vietnam":"🇻🇳","russia":"🇷🇺","ukraine":"🇺🇦","poland":"🇵🇱","turkey":"🇹🇷","mexico":"🇲🇽","ghana":"🇬🇭","kenya":"🇰🇪","southafrica":"🇿🇦"}
+ cs=[{"id":c,"name":"UK"if c=="england"else label(c),"flag":fl.get(c,"🌐")}for c in countries()]
+ bal_txt=f"₦{bal(uid)[0]:,}"if uid else"Login to buy"
+ h="""<style>
+ .num-chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
+ .num-chips::-webkit-scrollbar{display:none}
+ .num-chip{display:flex;align-items:center;gap:7px;flex:none;padding:8px 14px;border-radius:999px;background:#14141b;border:1px solid #2a2a35;color:#fff;font-weight:800;font-size:13px;cursor:pointer}
+ .num-chip.on{background:#ffd54a;color:#09090d;border-color:#ffd54a}
+ .num-wrap{position:relative}
+ .num-svc{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:#0f0f14;border:1px solid #2a2a35;border-radius:14px;padding:12px;color:#fff;cursor:pointer}
+ .num-svc b{flex:1;font-size:14px}
+ .num-panel{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:30;background:#17171f;border:1px solid #333340;border-radius:16px;padding:10px;max-height:320px;overflow:auto}
+ .num-item{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;border-bottom:1px solid #26262f;padding:10px 4px;color:#fff;cursor:pointer;font-weight:700}
+ .num-srv{width:100%;display:flex;justify-content:space-between;align-items:center;background:#0f0f14;border:1px solid #2a2a35;border-radius:14px;padding:16px;margin:8px 0;color:#fff;cursor:pointer;font-size:15px}
+ .num-srv b{text-transform:capitalize}
+ .num-srv span{color:#ffd54a;font-weight:900}
+ .num-pop{position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px}
+ .num-pop[hidden]{display:none}
+ .num-card{background:#17171f;border:1px solid #333340;border-radius:20px;padding:22px;width:100%;max-width:380px;text-align:center}
+ </style>
+ <h1>Buy Number</h1><p class=sub>Real numbers, live prices. Balance: """+bal_txt+"""</p>
+ <input id=numQ placeholder='Search country...' oninput='numCountries()'>
+ <div class=num-chips id=numChips style='margin-top:12px'></div>
+ <div class=card>
+ <p class=muted style='margin-top:0'>Platform</p>
+ <div class=num-wrap>
+ <button type=button class=num-svc onclick='numToggle()'>
+ <span id=numIcon></span><b id=numName>Choose platform</b><span>⌄</span></button>
+ <div class=num-panel id=numPanel hidden>
+ <input id=numPQ placeholder='Search platform...' oninput='numPlatforms()'>
+ <div id=numList></div></div></div>
+ <p class=muted id=numHint style='margin-bottom:0'>Choose country and platform to see servers.</p>
+ <div id=numServers></div>
+ </div>
+ <a class=list href='/my-numbers'><b>My Numbers</b><div class=muted>View codes and active orders</div></a>
+ <div class=num-pop id=numPop hidden><div class=num-card>
+ <div style='font-size:38px'>📞</div><h2>Confirm Purchase</h2>
+ <p id=numPopTxt></p>
+ <div class=row><span class=muted>Price</span><span class=price id=numPopPrice></span></div>
+ <div class=row><span class=muted>Your balance</span><b>"""+bal_txt+"""</b></div>
+ <form method=post action='/numbers/buy'>
+ <input type=hidden name=country id=numFC>
+ <input type=hidden name=product id=numFP>
+ <input type=hidden name=idx id=numFI>
+ <button class=btn style='width:100%;margin-top:14px'>Buy Now</button></form>
+ <button class=btn style='width:100%;margin-top:10px;background:#1c1c26;color:#fff' onclick='numClose()'>Cancel</button>
+ </div></div>
+ <script>
+ var NUMC="""+json.dumps(cs).replace("</","<\\/")+""";
+ var numCountry='',numProduct='',numProds=[];
+ function numMoney(n){return '₦'+Number(n).toLocaleString()}
+ function numCountries(){
+  var q=document.getElementById('numQ').value.toLowerCase(),h='';
+  NUMC.forEach(function(c){
+   if(q&&c.name.toLowerCase().indexOf(q)<0&&c.id.indexOf(q)<0)return;
+   h+="<button type=button class='num-chip"+(c.id==numCountry?' on':'')+
+    "' onclick=\\"numCountryPick('"+c.id+"')\\">"+c.flag+' '+c.name+'</button>';});
+  document.getElementById('numChips').innerHTML=h||'<p class=muted>No country found.</p>';}
+ function numCountryPick(c){
+  numCountry=c;numProduct='';numCountries();
+  document.getElementById('numName').textContent='Loading platforms...';
+  document.getElementById('numIcon').innerHTML='';
+  document.getElementById('numServers').innerHTML='';
+  fetch('/numbers/products/'+c).then(function(r){return r.json()})
+  .then(function(d){numProds=d;numPlatforms();
+   if(d.length)numProductPick(d[0].id);});}
+ function numToggle(){
+  var p=document.getElementById('numPanel');p.hidden=!p.hidden;}
+ function numPlatforms(){
+  var q=document.getElementById('numPQ').value.toLowerCase(),h='';
+  numProds.forEach(function(p){
+   if(q&&p.name.toLowerCase().indexOf(q)<0&&p.id.indexOf(q)<0)return;
+   h+="<button type=button class=num-item onclick=\\"numProductPick('"+p.id+"')\\">"+
+    p.icon+'<span>'+p.name+'</span></button>';});
+  document.getElementById('numList').innerHTML=h||'<p class=muted>No platform found.</p>';}
+ function numProductPick(id){
+  var p=numProds.find(function(x){return x.id==id});if(!p)return;
+  numProduct=id;
+  document.getElementById('numName').textContent=p.name;
+  document.getElementById('numIcon').innerHTML=p.icon;
+  document.getElementById('numPanel').hidden=true;
+  document.getElementById('numHint').textContent='Loading servers...';
+  document.getElementById('numServers').innerHTML='';
+  fetch('/numbers/servers/'+numCountry+'/'+id)
+  .then(function(r){return r.json()}).then(function(d){
+   document.getElementById('numHint').textContent=
+    d.length?'Tap a server to buy:':'Not available right now. Try another country or platform.';
+   var h='';
+   d.forEach(function(s){
+    h+="<button type=button class=num-srv onclick='numConfirm("+s.idx+","+s.price+
+     ",\\""+s.server+"\\")'><b>"+s.server+'</b><span>'+numMoney(s.price)+'</span></button>';});
+   document.getElementById('numServers').innerHTML=h;});}
+ function numConfirm(idx,price,server){
+  var c=NUMC.find(function(x){return x.id==numCountry});
+  var p=numProds.find(function(x){return x.id==numProduct});
+  document.getElementById('numPopTxt').innerHTML=
+   c.flag+' <b>'+c.name+'</b> • <b>'+p.name+'</b><br><span class=muted style=text-transform:capitalize>'+server+'</span>';
+  document.getElementById('numPopPrice').textContent=numMoney(price);
+  document.getElementById('numFC').value=numCountry;
+  document.getElementById('numFP').value=numProduct;
+  document.getElementById('numFI').value=idx;
+  document.getElementById('numPop').hidden=false;}
+ function numClose(){document.getElementById('numPop').hidden=true}
+ numCountries();
+ if(NUMC.length)numCountryPick(NUMC[0].id);
+ </script>"""
  return page(uid,"Numbers","numbers",h)
+@web.route("/numbers/products/<country>")
+def web_number_products(country):
+ ps=[{"id":p,"name":label(p),"icon":svc_icon(p,label(p))}for p in products(country)]
+ return Response(json.dumps(ps),mimetype="application/json")
+@web.route("/numbers/servers/<country>/<product>")
+def web_number_servers(country,product):
+ opts,ops=num_opts(country,product)
+ ss=[{"idx":i,"server":s,"price":price}for i,(s,price)in enumerate(opts)]
+ return Response(json.dumps(ss),mimetype="application/json")
 @web.route("/numbers/buy",methods=["POST"])
 def web_number_buy():
  uid=web_uid()
@@ -1700,7 +1797,19 @@ def web_number_buy():
  threading.Thread(target=web_poll_num,args=(oid,),daemon=True).start()
  sup=super_id()
  if sup:send(sup,f"📞 NUMBER SALE\nOrder ID: {sid}\n{country} {product} ₦{price:,} Buyer {uid} [Website]")
- return redirect("/my-numbers")
+ h=(f"<div class=card style='text-align:center;padding:28px 18px'>"
+    f"<div style='font-size:44px'>📞</div><h2>Number Ready!</h2>"
+    f"<p>{svc_icon(product,label(product),36)}</p>"
+    f"<p><b>{'UK'if country=='england'else label(country)} {label(product)}</b></p>"
+    f"<div class=price style='font-size:26px'>{esc(res['phone'])}</div>"
+    f"<p class=muted>Copy this number, use am for {label(product)} verification.</p>"
+    f"<div class=row><span class=muted>Paid</span><span class=price>₦{price:,}</span></div>"
+    f"<div class=row><span class=muted>Balance left</span><b>₦{bal(uid)[0]:,}</b></div>"
+    f"<div class=row><span class=muted>Time left</span><b>{left(created)}</b></div>"
+    f"<p class=muted>⏳ Waiting for SMS code...</p>"
+    f"<a class=btn href='/my-numbers'>Track Code</a>"
+    f"<a class=btn href='/numbers' style='margin-top:10px;background:#1c1c26;color:#fff'>Buy Another</a></div>")
+ return page(uid,"Numbers","numbers",h)
 @web.route("/my-numbers")
 def web_my_numbers():
  uid=web_uid()

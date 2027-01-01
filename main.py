@@ -262,6 +262,68 @@ def plat_of(s):
  for p in PLAT[:-1]:
   if p.lower()in t:return p
  return"Other"
+ PLAT_ICON={
+ "Instagram":"https://cdn.simpleicons.org/instagram",
+ "TikTok":"https://cdn.simpleicons.org/tiktok/ffffff",
+ "WhatsApp":"https://cdn.simpleicons.org/whatsapp",
+ "Telegram":"https://cdn.simpleicons.org/telegram",
+ "Facebook":"https://cdn.simpleicons.org/facebook",
+ "YouTube":"https://cdn.simpleicons.org/youtube",
+ "Twitter":"https://cdn.simpleicons.org/x/ffffff",
+ "Spotify":"https://cdn.simpleicons.org/spotify",
+ "Snapchat":"https://cdn.simpleicons.org/snapchat",
+ "Discord":"https://cdn.simpleicons.org/discord",
+}
+SVC_ICON={
+ "shopee":"https://cdn.simpleicons.org/shopee",
+ "kick":"https://cdn.simpleicons.org/kick",
+ "linkedin":"https://www.google.com/s2/favicons?domain=linkedin.com&sz=64",
+ "coinmarketcap":"https://cdn.simpleicons.org/coinmarketcap",
+ "twitch":"https://cdn.simpleicons.org/twitch",
+ "pinterest":"https://cdn.simpleicons.org/pinterest",
+ "reddit":"https://cdn.simpleicons.org/reddit",
+ "soundcloud":"https://cdn.simpleicons.org/soundcloud",
+ "threads":"https://cdn.simpleicons.org/threads/ffffff",
+ "google":"https://cdn.simpleicons.org/google",
+ "trustpilot":"https://cdn.simpleicons.org/trustpilot",
+ "quora":"https://cdn.simpleicons.org/quora",
+ "medium":"https://cdn.simpleicons.org/medium/ffffff",
+ "vimeo":"https://cdn.simpleicons.org/vimeo",
+ "dailymotion":"https://cdn.simpleicons.org/dailymotion",
+ "tumblr":"https://cdn.simpleicons.org/tumblr",
+ "vk":"https://cdn.simpleicons.org/vk",
+ "twitch.tv":"https://cdn.simpleicons.org/twitch",
+ "onlyfans":"https://cdn.simpleicons.org/onlyfans",
+ "patreon":"https://cdn.simpleicons.org/patreon",
+ "github":"https://cdn.simpleicons.org/github/ffffff",
+ "apple":"https://cdn.simpleicons.org/apple/ffffff",
+ "amazon":"https://cdn.simpleicons.org/amazon",
+ "netflix":"https://cdn.simpleicons.org/netflix",
+ "binance":"https://cdn.simpleicons.org/binance",
+ "opensea":"https://cdn.simpleicons.org/opensea",
+}
+def icon_box(url,letter,size=28):
+ box=(f"display:inline-flex;align-items:center;justify-content:center;"
+      f"width:{size}px;height:{size}px;min-width:{size}px;border-radius:50%;"
+      f"background:#1c1c26;border:1px solid #2a2a35;overflow:hidden;flex:none")
+ if url:
+  return (f"<span style='{box}'>"
+          f"<img src='{url}' width='{size-12}' height='{size-12}' "
+          f"alt='' loading='lazy' onerror=\"this.remove()\">"
+          f"</span>")
+ return (f"<span style='{box};color:#ffd54a;font-weight:900;"
+         f"font-size:{size//2}px'>{esc(letter)}</span>")
+def plat_icon(p,size=28):
+ return icon_box(PLAT_ICON.get(p),(p or "?")[:1].upper(),size)
+def svc_icon(name,plat="",size=28):
+ t=(name or "").lower()
+ for k,url in SVC_ICON.items():
+  if k in t:
+   return icon_box(url,k[:1].upper(),size)
+ if plat and plat!="Other":
+  return plat_icon(plat,size)
+ first=(name or "?").strip()[:1].upper()
+ return icon_box(None,first,size)
 def sim_price(cost):return int(math.ceil(float(cost)*setting("FIVESIM_RATE")*(1+setting("FIVESIM_MARKUP")/100)))  # 5sim: cost($) x rate + markup %
 def bcoef():return setting("GLOBERBOOST_RATE")*(1+setting("GLOBERBOOST_MARKUP")/100)/1000  # GloberBoost: ₦ per unit for $1/1k rate
 def bprice(rate,qty):

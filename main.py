@@ -13,7 +13,7 @@ def env(*n,d=""):
 TOKEN=env("BOT_TOKEN","TELEGRAM_BOT_TOKEN");DB=env("DATABASE_URL");PAY=env("PAYSTACK_SECRET_KEY","PAYSTACK_SECRET")
 SUPER=env("SUPER_ADMIN_USERNAME","SUPER_ADMIN",d="hardesoy3").replace("@","").lower()
 SITE=env("SITE_URL",d="https://dleoplug.com.ng").rstrip("/");BOTLINK="https://t.me/dLeoShopBot"
-WEB_SECRET=TOKEN or secrets.token_hex(32)  # cookie signing key; BOT_TOKEN keeps existing logins valid
+WEB_SECRET=env("WEB_SECRET","SESSION_SECRET") or secrets.token_hex(32)
 SIM=env("FIVESIM_API_URL",d="https://5sim.net/v1").rstrip("/")
 if not SIM.endswith("/v1"):SIM+="/v1"
 SIMK=env("FIVESIM_API_KEY");GLOBE=env("GLOBERBOOST_API_URL",d="https://globerboost.com/api/v2");GLOBEK=env("GLOBERBOOST_API_KEY")

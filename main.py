@@ -2316,7 +2316,7 @@ def dash_sujan_preview():
  opts="".join(f"<option value='{esc(x['id'])}'{' selected'if x['id']==pid else''}>{esc(x['cat'])} • {esc(x['title'][:60])} • stock {esc(sstock(x))}</option>"for x in sh[:400])
  h+=f"<div class=card><form method=get><label>Search product</label><input name=q value='{esc(request.args.get('q',''))}' placeholder='Type name or category, then Search'><button class='btn btn2'>Search</button></form><form method=get><input type=hidden name=q value='{esc(request.args.get('q',''))}'><label>Product ({len(sh)})</label><select name=pid>{opts or '<option value=>No product found</option>'}</select><button class=btn>Test Preview</button></form></div>"
  if not pid:return apage(uid,"Preview Test","dashboard",h)
- x=suj_get(pid);c,d=suj_raw(f"https://api.sujanlogsmarketplace.com/reseller/v1/products/{quote(pid,safe='')}/stock");CACHE.pop(f"suj_stock:{pid}",None)
+ x=suj_get(pid);c,d=suj_raw(f"https://api.sujanlogsmarketplace.com/api/v1/products/{quote(pid,safe='')}/stock");CACHE.pop(f"suj_stock:{pid}",None)
  rows=suj_stock_rows(d)if c==200 else[];parsed=suj_parse_stock(d)if c==200 else[];cnt=suj_stock_count(d)if c==200 else None
  top=list(d.keys())if isinstance(d,dict)else(f"list ({len(d)})"if isinstance(d,list)else type(d).__name__)
  dk=list(d["data"].keys())if isinstance(d,dict)and isinstance(d.get("data"),dict)else[]

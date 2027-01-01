@@ -1598,9 +1598,14 @@ def web_number_buy():
  banned,restricted=flags(uid)
  if banned:return page(uid,"Numbers","numbers","<div class=card>🚫 Account banned.</div>")
  if restricted:return page(uid,"Numbers","numbers",f"<div class=card>🚫 Restricted. Time left: {esc(restrict_left(uid))}</div>")
- country,product,idx=request.form.get("country",""),request.form.get("product",""),int(request.form.get("idx",0))
+ key=f"num:{uid}"
+ if key in LOCKS:return page(uid,"Numbers","numbers","<div class=card>⏳ Please wait, your last order is still processing.<a class=btn href='/my-numbers'>My Numbers</a></div>")
+ LOCKS.add(key);threading.Timer(20,LOCKS.discard,args=(key,)).start()
+ country,product=request.form.get("country",""),request.form.get("product","")
+ try:idx=int(request.form.get("idx",0))
+ except:idx=-1
  opts,ops=num_opts(country,product)
- if idx>=len(opts):return page(uid,"Numbers","numbers","<div class=card>❌ Server unavailable. <a href='/numbers'>Try again</a></div>")
+ if idx<0 or idx>=len(opts):return page(uid,"Numbers","numbers","<div class=card>❌ Server unavailable. <a href='/numbers'>Try again</a></div>")
  price=opts[idx][1]
  if bal(uid)[0]<price:return page(uid,"Numbers","numbers",f"<div class=card>❌ Insufficient balance.<br>Price ₦{price:,}<br>Balance ₦{bal(uid)[0]:,}<a class=btn href='/wallet'>Add Funds</a></div>")
  op=ops[idx]if idx<len(ops)else"any"

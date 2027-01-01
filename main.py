@@ -1356,12 +1356,12 @@ async def err(up,ctx):
   if up and up.effective_message:await up.effective_message.reply_text("❌ Something went wrong. Press Home 🏠 and try again.")
  except:pass
 web=Flask(__name__)
-def web_sig(uid):return hmac.new(WEB_SECRET.encode(),str(uid).encode(),hashlib.sha256).hexdigest()
+def web_sig(uid,exp):return hmac.new(WEB_SECRET.encode(),f"{uid}.{exp}".encode(),hashlib.sha256).hexdigest()
 def web_uid():
  c=request.cookies.get("dleo_uid","")
  try:
-  uid,sig=c.split(".",1);uid=int(uid)
-  return uid if hmac.compare_digest(sig,web_sig(uid)) else None
+  uid,exp,sig=c.split(".",2);uid=int(uid);exp=int(exp)
+  return uid if exp>time.time()and hmac.compare_digest(sig,web_sig(uid,exp)) else None
  except:return None
 @web.route("/login")
 def web_login():
@@ -1437,7 +1437,7 @@ def page(uid,title,active,body):
 def pw_hash(p,salt=None):
  salt=salt or secrets.token_hex(16);return salt+"$"+hashlib.pbkdf2_hmac("sha256",p.encode(),bytes.fromhex(salt),200000).hex()
 def set_login(uid,nxt="/"):
- resp=make_response(redirect(safe_next(nxt)));resp.set_cookie("dleo_uid",f"{uid}.{web_sig(uid)}",max_age=2592000,httponly=True,secure=True,samesite="Lax");resp.delete_cookie("dleo_next");return resp
+ exp=int(time.time())+2592000;resp=make_response(redirect(safe_next(nxt)));resp.set_cookie("dleo_uid",f"{uid}.{exp}.{web_sig(uid,exp)}",max_age=2592000,httponly=True,secure=True,samesite="Lax");resp.delete_cookie("dleo_next");return resp
 @web.route("/email-login",methods=["POST"])
 def web_email_login():
  email=request.form.get("email","").strip().lower();p=request.form.get("password","");r=q("SELECT user_id,password_hash FROM users WHERE lower(email)=%s",(email,),1)

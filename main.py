@@ -1940,6 +1940,7 @@ def web_boost():
 </form>
 </div>
 <script>
+window.onerror=function(m){alert('Boost error: '+m)};
 var BST=__DATA__,bstPlatName='Instagram',bstSvc=null;
 var BST_RATE=__RATE__,BST_MARKUP=__MARKUP__;
 function bstMoney(n){return '₦'+Math.ceil(n).toLocaleString()}

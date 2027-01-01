@@ -3093,7 +3093,13 @@ self.addEventListener('push',function(e){var d={};try{d=e.data.json()}catch(x){d
 self.addEventListener('notificationclick',function(e){e.notification.close();var u=new URL((e.notification.data&&e.notification.data.url)||'/',self.location.origin).href;e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(function(cs){for(var i=0;i<cs.length;i++){var c=cs[i];if(c.url.indexOf(self.location.origin)===0&&'focus' in c){return c.focus().then(function(w){return w&&w.navigate?w.navigate(u):null}).catch(function(){return clients.openWindow(u)})}}return clients.openWindow(u)}))});
 """
 web.add_url_rule("/robots.txt",endpoint="robots_txt",view_func=lambda:("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /wallet\nSitemap: https://dleoplug.com.ng/sitemap.xml\n",200,{"Content-Type":"text/plain"}))
-web.add_url_rule("/sitemap.xml",endpoint="sitemap_xml",view_func=lambda:("<?xml version='1.0' encoding='UTF-8'?><urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>https://dleoplug.com.ng/</loc></url></urlset>",200,{"Content-Type":"application/xml"}))
+def sitemap_xml2():
+ urls=["/","/numbers","/boost","/become-vendor"]+[f"/numbers/{c}" for c in PIN_C]+[f"/boost/{p.lower()}" for p in PLAT]
+ try:urls+=[f"/product/{r[0]}" for r in(q("SELECT id FROM log_products WHERE COALESCE(status,'active')='active'")or[])]
+ except:pass
+ x="".join(f"<url><loc>{SITE}{u}</loc></url>" for u in urls)
+ return ("<?xml version='1.0' encoding='UTF-8'?><urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>"+x+"</urlset>",200,{"Content-Type":"application/xml"})
+web.add_url_rule("/sitemap.xml",endpoint="sitemap_xml",view_func=sitemap_xml2)
 web.add_url_rule("/manifest.json",endpoint="web_manifest2",view_func=lambda:(MANIFEST,200,{"Content-Type":"application/manifest+json","Cache-Control":"no-cache"}))
 web.add_url_rule("/sw.js",endpoint="web_sw",view_func=lambda:(SW_JS,200,{"Content-Type":"application/javascript","Service-Worker-Allowed":"/","Cache-Control":"no-cache"}))
 PWA_HTML="""<div id=insthelp class=lm><div class=lmback onclick="document.getElementById('insthelp').classList.remove('open')"></div><div class=lmcard><button type=button class=lmx onclick="document.getElementById('insthelp').classList.remove('open')">&times;</button><img class=lmlogo src='/static/icon.png.PNG' alt=''><h2 class=lmh>Install DLEO <b>PLUG</b></h2><div class=ihelp id=ihtext></div><button type=button class=btn onclick="document.getElementById('insthelp').classList.remove('open')">OK</button></div></div><script>

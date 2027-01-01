@@ -1973,7 +1973,7 @@ function bstRender(){
     s.cat.toLowerCase().includes(q));
  }).slice(0,80);
  document.getElementById('bstList').innerHTML=rows.length?rows.map(function(s){
-   return '<button type=button class=bst-row onclick="bstSelect(\''+s.id+'\')">'+
+   return '<button type=button class=bst-row data-id="'+s.id+'" onclick="bstSelect(this.dataset.id)">'+
     (s.icon?'<img src="'+s.icon+'" width=22 height=22 alt="">':'<b>'+s.plat[0]+'</b>')+'<b>'+s.name+'<small>Min '+s.min.toLocaleString()+
    ' • Max '+s.max.toLocaleString()+'</small></b>'+
    '<span class=bst-price>'+bstMoney(s.p1000)+' / 1k</span></button>';

@@ -678,13 +678,13 @@ def verify(ref):
   if not PAY:return False
   d=requests.get(f"https://api.paystack.co/transaction/verify/{quote(str(ref),safe='')}",headers={"Authorization":f"Bearer {PAY}"},timeout=15).json()
   if d.get("status")and isinstance(d.get("data"),dict)and d["data"].get("status")=="success":
-    amt=int(d["data"].get("amount")or 0)//100
-    if amt<=0 or d["data"].get("currency")!="NGN":return False
-    done=q("UPDATE payments SET status='success',amount=%s WHERE ref=%s AND status<>'success' RETURNING user_id",(amt,ref),1)
-    if not done:return True
-    credit(r[0],amt,"Paystack funding")
-    notify_user(r[0],"💰 Wallet funded",f"💰 Wallet received ₦{amt:,}. New balance ₦{bal(r[0])[0]:,}","/wallet")
-    if amt>=100:ref_bonus(r[0])
+   amt=int(d["data"].get("amount")or 0)//100
+   if amt<=0 or d["data"].get("currency")!="NGN":return False
+   done=q("UPDATE payments SET status='success',amount=%s WHERE ref=%s AND status<>'success' RETURNING user_id",(amt,ref),1)
+   if not done:return True
+   credit(r[0],amt,"Paystack funding")
+   notify_user(r[0],"💰 Wallet funded",f"Wallet received ₦{amt:,}. New balance ₦{bal(r[0])[0]:,}","/wallet")
+   if amt>=100:ref_bonus(r[0])
    return True
  except Exception as e:print("PAY",repr(e),flush=True)
  return False

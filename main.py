@@ -1898,9 +1898,9 @@ def web_boost():
 .bst-panel{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:30;
  background:#17171f;border:1px solid #333340;border-radius:16px;
  padding:10px;box-shadow:0 18px 50px rgba(0,0,0,.65)}
-.bst-list{max-height:320px;overflow-y:auto;margin-top:8px}
+.bst-list{max-height:320px;overflow-y:auto;margin-top:8px;background:#17171f;-webkit-overflow-scrolling:touch}
 .bst-row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;
- background:none;border:0;border-bottom:1px solid #24242f;color:#fff;
+ background:#17171f;border:0;border-bottom:1px solid #24242f;color:#fff;
  padding:11px 4px;cursor:pointer}
 .bst-row b{flex:1;font-size:13px;line-height:1.35;font-weight:700}
 .bst-row small{display:block;color:#a7a7b3;margin-top:2px}

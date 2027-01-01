@@ -264,7 +264,11 @@ def plat_of(s):
  return"Other"
 def sim_price(cost):return int(math.ceil(float(cost)*setting("FIVESIM_RATE")*(1+setting("FIVESIM_MARKUP")/100)))  # 5sim: cost($) x rate + markup %
 def bcoef():return setting("GLOBERBOOST_RATE")*(1+setting("GLOBERBOOST_MARKUP")/100)/1000  # GloberBoost: ₦ per unit for $1/1k rate
-def bprice(rate,qty):c=float(rate)*qty*setting("GLOBERBOOST_RATE")/1000;return max(300,math.ceil(float(rate)*qty*bcoef()),math.ceil(c+200))
+def bprice(rate,qty):
+ c=float(rate)*qty*setting("GLOBERBOOST_RATE")/1000
+ floor=150 if c<200 else 300
+ profit=max(floor,c*setting("GLOBERBOOST_MARKUP")/100)
+ return math.ceil(c+profit)
 # ================= SUJAN LOGS API (auto resell) =================
 SUJ=env("SUJAN_API_URL",d="https://api.sujanlogsmarketplace.com/v1").strip().rstrip("/");SUJK=env("SUJAN_API_KEY")
 SUJ=SUJ.replace("/reseller/v1","/v1").rstrip("/")  # old reseller path -> correct /v1 base

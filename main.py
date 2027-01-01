@@ -532,7 +532,7 @@ def suj_extract(d):
  v=walk(d);return txt(v).strip()if v is not None else""
 def suj_buy(uid,pid,uname="",sel=None,exact=True,qty=1):
  """Buy API log(s). sel = exact Sujan stock ids the buyer picked (sent as inventory_item_ids). qty = quantity when no stock was picked. Returns (ok,message,details,product,order_id)."""
- sel=list(dict.fromkeys(str(x).strip()[:80]for x in(sel or[])if str(x).strip()))[:50]
+ sel=list(dict.fromkeys(str(x).strip()[:80]for x in(sel or[])if str(x).strip()))[:50];qty=len(sel)if sel and all(x.startswith("next:")for x in sel)else qty;sel=[]if sel and all(x.startswith("next:")for x in sel)else sel
  try:qty=max(1,min(int(qty or 1),50))
  except Exception:qty=1
  n=len(sel)if sel else qty

@@ -243,7 +243,9 @@ def num_opts(country,product):
  for c,op in prices(country,product):
   if c not in seen:u.append((c,op));seen.add(c)
  picks=u if len(u)<=3 else[u[0],u[len(u)//2],u[-1]]
- return[(f"server {i+1}",sim_price(c))for i,(c,op)in enumerate(picks)],[op for c,op in picks]
+ ps=[]
+ for i,(c,op) in enumerate(picks):ps.append(max(sim_price(c),[500,900,1400][i],int(c*setting("FIVESIM_RATE"))+[300,500,700][i],ps[-1]+400 if ps else 0))
+ return[(f"server {i+1}",ps[i])for i in range(len(picks))],[op for c,op in picks]
 def globe(action,**kw):
  if not GLOBEK:warn_missing("GLOBERBOOST_API_KEY");return{"error":"GLOBERBOOST_API_KEY missing"}
  try:

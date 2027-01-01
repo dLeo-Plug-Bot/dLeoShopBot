@@ -244,7 +244,7 @@ def num_opts(country,product):
   if c not in seen:u.append((c,op));seen.add(c)
  picks=u if len(u)<=3 else[u[0],u[len(u)//2],u[-1]]
  ps=[]
- for i,(c,op) in enumerate(picks):ps.append(max(sim_price(c),[500,900,1400][i],int(c*setting("FIVESIM_RATE"))+[300,500,700][i],ps[-1]+400 if ps else 0))
+ for i,(c,op) in enumerate(picks):ps.append(max(sim_price(c),[500,900,1400][i],int(c*setting("FIVESIM_RATE"))+[300,500,700][i],ps[-1]+200 if ps else 0))
  return[(f"server {i+1}",ps[i])for i in range(len(picks))],[op for c,op in picks]
 def globe(action,**kw):
  if not GLOBEK:warn_missing("GLOBERBOOST_API_KEY");return{"error":"GLOBERBOOST_API_KEY missing"}
@@ -264,7 +264,7 @@ def plat_of(s):
  return"Other"
 def sim_price(cost):return int(math.ceil(float(cost)*setting("FIVESIM_RATE")*(1+setting("FIVESIM_MARKUP")/100)))  # 5sim: cost($) x rate + markup %
 def bcoef():return setting("GLOBERBOOST_RATE")*(1+setting("GLOBERBOOST_MARKUP")/100)/1000  # GloberBoost: ₦ per unit for $1/1k rate
-def bprice(rate,qty):return max(50,math.ceil(float(rate)*qty*bcoef()))
+def bprice(rate,qty):c=float(rate)*qty*setting("GLOBERBOOST_RATE")/1000;return max(300,math.ceil(float(rate)*qty*bcoef()),math.ceil(c+200))
 # ================= SUJAN LOGS API (auto resell) =================
 SUJ=env("SUJAN_API_URL",d="https://api.sujanlogsmarketplace.com/v1").strip().rstrip("/");SUJK=env("SUJAN_API_KEY")
 SUJ=SUJ.replace("/reseller/v1","/v1").rstrip("/")  # old reseller path -> correct /v1 base

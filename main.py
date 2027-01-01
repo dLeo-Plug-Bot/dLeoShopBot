@@ -1962,8 +1962,7 @@ function bstToggle(){
  var panel=document.getElementById('bstPanel');
  panel.hidden=!panel.hidden;
  if(!panel.hidden){
-  document.getElementById('bstSearch').focus();
-  bstRender();
+ bstRender();
  }
 }
 function bstRender(){

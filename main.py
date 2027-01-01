@@ -467,7 +467,7 @@ def suj_stock(pid):
  def f():
   if not SUJK:return[]
   from concurrent.futures import ThreadPoolExecutor
-  urls=[(f"{SUJ}/products/{quote(str(pid),safe='')}/{s}").rstrip("/") for s in("stock","previews","preview","options","inventory","accounts","stocks","items","logs","inventory-items","stock-options","available-stock","public-previews","")]+[f"{SUJ}/stock/{quote(str(pid),safe='')}",f"{SUJ}/inventory/{quote(str(pid),safe='')}"]
+  urls=["https://api.sujanlogsmarketplace.com/reseller/v1/products/%s/stock"%quote(str(pid),safe=''),"https://api.sujanlogsmarketplace.com/api/v1/products/%s/stock"%quote(str(pid),safe='')]+[(f"{SUJ}/products/{quote(str(pid),safe='')}/{s}").rstrip("/") for s in("stock","previews","preview","options","inventory","accounts","stocks","items","logs","inventory-items","stock-options","available-stock","public-previews","")]
   def one(u):
    try:
     r=requests.get(u,headers=SUJH,timeout=8);print("SUJAN STOCK TRY",u,r.status_code,flush=True)

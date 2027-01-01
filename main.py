@@ -1870,12 +1870,6 @@ def web_poll_boost(oid):
 def web_boost():
  uid=web_uid()
  rows=[]
- for x in services():
-  p=plat_of(x)
-  rows.append({"id":x["id"],"name":x["name"],"cat":x["cat"],
-               "plat":p,"icon":PLAT_ICON.get(p,""),
-               "rate":x["rate"],"min":x["min"],"max":x["max"],
-               "p1000":bprice(x["rate"],1000)})
  chips=""
  for p in PLAT:
   chips+=(f"<button type=button class=bst-chip data-plat='{esc(p)}' "
@@ -1955,9 +1949,13 @@ function bstPlat(p){
  document.querySelectorAll('.bst-chip').forEach(function(e){
   e.classList.toggle('on',e.dataset.plat==p);
  });
- var first=BST.find(function(s){return s.plat==p});
- if(first)bstSelect(first.id);
- bstRender();
+ document.getElementById('bstSvcName').textContent='Loading '+p+' services...';
+ fetch('/boost/data/'+encodeURIComponent(p)).then(function(r){return r.json()}).then(function(d){
+  BST=d;
+  var first=BST[0];
+  if(first)bstSelect(first.id);
+  bstRender();
+ }).catch(function(e){alert('Boost load error: '+e)});
 }
 function bstToggle(){
  var panel=document.getElementById('bstPanel');
@@ -2023,6 +2021,10 @@ bstPlat('Instagram');
  h=h.replace("__RATE__",str(setting("GLOBERBOOST_RATE")))
  h=h.replace("__MARKUP__",str(setting("GLOBERBOOST_MARKUP")))
  return page(uid,"Boost","boost",h)
+@web.route("/boost/data/<platform>")
+def web_boost_data(platform):
+ rows=[{"id":x["id"],"name":x["name"],"cat":x["cat"],"plat":platform,"icon":PLAT_ICON.get(platform,""),"rate":x["rate"],"min":x["min"],"max":x["max"],"p1000":bprice(x["rate"],1000)}for x in services()if plat_of(x)==platform]
+ return Response(json.dumps(rows),mimetype="application/json")
 @web.route("/boost/<platform>")
 def web_boost_services(platform):
  uid=web_uid()

@@ -1933,6 +1933,7 @@ def web_boost():
 <button class=btn id=bstBtn>Boost Now</button>
 </form>
 </div>
+<script>document.getElementById('bstSvcName').textContent='Script reach...';window.onerror=function(m){alert('Boost error: '+m)}</script>
 <script>
 window.onerror=function(m){alert('Boost error: '+m)};
 var BST=__DATA__,bstPlatName='Instagram',bstSvc=null;

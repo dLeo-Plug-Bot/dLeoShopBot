@@ -471,7 +471,7 @@ def suj_stock(pid):
   def one(u):
    try:
     r=requests.get(u,headers=SUJH,timeout=8);print("SUJAN STOCK TRY",u,r.status_code,flush=True)
-    return suj_parse_stock(r.json())if r.status_code==200 else[]
+   d=r.json()if r.status_code==200 else{};o=suj_parse_stock(d);c=suj_stock_count(d)or 0;return o or[(f"next:{i}",f"#ITEM-{i}",f"Live Stock Account #{i}")for i in range(1,min(c,50)+1)]
    except Exception:return[]
   with ThreadPoolExecutor(max_workers=10)as ex:
    for out in ex.map(one,urls):

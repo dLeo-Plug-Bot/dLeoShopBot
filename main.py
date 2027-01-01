@@ -317,15 +317,21 @@ SVC_ICON={
  "uber":"https://cdn.simpleicons.org/uber/ffffff",
  "linkedin":"https://www.google.com/s2/favicons?domain=linkedin.com&sz=64",
  "spotify":"https://cdn.simpleicons.org/spotify",
+ "likee":"https://www.google.com/s2/favicons?domain=likee.video&sz=64",
+ "rumble":"https://cdn.simpleicons.org/rumble",
+ "kwai":"https://www.google.com/s2/favicons?domain=kwai.com&sz=64",
+ "bigo":"https://www.google.com/s2/favicons?domain=bigo.tv&sz=64",
+ "viber":"https://cdn.simpleicons.org/viber",
+ "skype":"https://cdn.simpleicons.org/skype",
 }
 def icon_box(url,letter,size=28):
  box=(f"display:inline-flex;align-items:center;justify-content:center;"
       f"width:{size}px;height:{size}px;min-width:{size}px;border-radius:50%;"
-      f"background:#1c1c26;border:1px solid #2a2a35;overflow:hidden;flex:none")
+      f"background:#1c1c26;border:1px solid #2a2a35;overflow:hidden;flex:none;color:#ffd54a;font-weight:900")
  if url:
   return (f"<span style='{box}'>"
           f"<img src='{url}' width='{size-12}' height='{size-12}' "
-          f"alt='' loading='lazy' onerror=\"this.remove()\">"
+          f"alt='' loading='lazy' onerror=\"this.outerHTML='{esc(letter)}'\"">"
           f"</span>")
  return (f"<span style='{box};color:#ffd54a;font-weight:900;"
          f"font-size:{size//2}px'>{esc(letter)}</span>")

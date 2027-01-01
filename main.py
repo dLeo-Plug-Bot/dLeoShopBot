@@ -3097,8 +3097,8 @@ def sitemap_xml2():
  urls=["/","/numbers","/boost","/become-vendor"]+[f"/numbers/{c}" for c in PIN_C]+[f"/boost/{p.lower()}" for p in PLAT]
  try:urls+=[f"/product/{r[0]}" for r in(q("SELECT id FROM log_products WHERE COALESCE(status,'active')='active'")or[])]
  except:pass
- x="".join(f"<url><loc>{SITE}{u}</loc></url>" for u in urls)
- return ("<?xml version='1.0' encoding='UTF-8'?><urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>"+x+"</urlset>",200,{"Content-Type":"application/xml"})
+ x="\n".join(f"<url><loc>{SITE}{u}</loc></url>" for u in urls)
+ return ("<?xml version='1.0' encoding='UTF-8'?>\n<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>\n"+x+"\n</urlset>",200,{"Content-Type":"application/xml"})
 web.add_url_rule("/sitemap.xml",endpoint="sitemap_xml",view_func=sitemap_xml2)
 web.add_url_rule("/favicon.ico",endpoint="favicon",view_func=lambda:redirect(LOGO))
 web.add_url_rule("/manifest.json",endpoint="web_manifest2",view_func=lambda:(MANIFEST,200,{"Content-Type":"application/manifest+json","Cache-Control":"no-cache"}))

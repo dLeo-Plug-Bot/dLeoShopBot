@@ -278,7 +278,7 @@ SVC_ICON={
  "shopee":"https://cdn.simpleicons.org/shopee",
  "kick":"https://cdn.simpleicons.org/kick",
  "linkedin":"https://www.google.com/s2/favicons?domain=linkedin.com&sz=64",
- "coinmarketcap":"https://cdn.simpleicons.org/coinmarketcap",
+ "coinmarketcap":"https://www.google.com/s2/favicons?domain=coinmarketcap.com&sz=64",
  "twitch":"https://cdn.simpleicons.org/twitch",
  "pinterest":"https://cdn.simpleicons.org/pinterest",
  "reddit":"https://cdn.simpleicons.org/reddit",

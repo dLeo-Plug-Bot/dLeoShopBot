@@ -183,7 +183,9 @@ def cached(k,f,ttl=300,stale=False):
     finally:LOCKS.discard("refresh:"+k)
    threading.Thread(target=bg,daemon=True).start()
   return CACHE[k][1]
- v=f();CACHE[k]=(time.time(),v);return v
+  v=f()
+  if v:CACHE[k]=(time.time(),v)
+  return v
 def nav(back=None,page=None,total=1,prefix=None):
  r=[]
  if page is not None and total>1:

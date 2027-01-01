@@ -1934,7 +1934,7 @@ def web_boost_buy():
  threading.Thread(target=web_poll_boost,args=(oid,),daemon=True).start()
  sup=super_id()
  if sup:send(sup,f"🚀 BOOST SALE\nOrder ID: {oid_ext}\n{x['name']} x{qty} ₦{price:,} Buyer {uid} [Website]")
-  h=(f"<div class=card style='text-align:center;padding:28px 18px'>"
+ h=(f"<div class=card style='text-align:center;padding:28px 18px'>"
      f"<div style='font-size:44px'>✅</div><h2>Boost Placed!</h2>"
      f"<p>{svc_icon(x['name'],plat_of(x),36)}</p>"
      f"<p><b>{esc(x['name'])}</b></p>"
@@ -1947,7 +1947,7 @@ def web_boost_buy():
      f"<p class=muted>Order {esc(oid_ext)} • Status updates automatically</p>"
      f"<a class=btn href='/my-boosts'>Track Order</a>"
      f"<a class=btn href='/boost' style='margin-top:10px;background:#1c1c26;color:#fff'>Boost Again</a></div>")
-  return page(uid,"Boost","boost",h)
+ return page(uid,"Boost","boost",h)
 @web.route("/my-boosts")
 def web_my_boosts():
  uid=web_uid()

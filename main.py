@@ -1854,7 +1854,7 @@ function bstSelect(id){
  document.getElementById('bstSvcIcon').innerHTML=bstSvc.icon;
  document.getElementById('bstSvcName').textContent=bstSvc.name;
  document.getElementById('bstSvcPrice').textContent=
-  bstMoney(bstSvc.p1000)+' / 1k';
+  'from '+bstMoney(bstPrice(bstSvc,bstSvc.min));
  var qty=document.getElementById('bstQty');
  qty.min=bstSvc.min;qty.max=bstSvc.max;
  if(!qty.value||qty.value<bstSvc.min)qty.value=bstSvc.min;
@@ -1934,7 +1934,20 @@ def web_boost_buy():
  threading.Thread(target=web_poll_boost,args=(oid,),daemon=True).start()
  sup=super_id()
  if sup:send(sup,f"🚀 BOOST SALE\nOrder ID: {oid_ext}\n{x['name']} x{qty} ₦{price:,} Buyer {uid} [Website]")
- return redirect("/my-boosts")
+  h=(f"<div class=card style='text-align:center;padding:28px 18px'>"
+     f"<div style='font-size:44px'>✅</div><h2>Boost Placed!</h2>"
+     f"<p>{svc_icon(x['name'],plat_of(x),36)}</p>"
+     f"<p><b>{esc(x['name'])}</b></p>"
+     f"<p class=muted>{esc(link)}</p>"
+     f"<div class=row><span class=muted>Quantity</span><b>{qty:,}</b></div>"
+     f"<div class=row><span class=muted>Paid</span>"
+     f"<span class=price>₦{price:,}</span></div>"
+     f"<div class=row><span class=muted>Balance left</span>"
+     f"<b>₦{bal(uid)[0]:,}</b></div>"
+     f"<p class=muted>Order {esc(oid_ext)} • Status updates automatically</p>"
+     f"<a class=btn href='/my-boosts'>Track Order</a>"
+     f"<a class=btn href='/boost' style='margin-top:10px;background:#1c1c26;color:#fff'>Boost Again</a></div>")
+  return page(uid,"Boost","boost",h)
 @web.route("/my-boosts")
 def web_my_boosts():
  uid=web_uid()

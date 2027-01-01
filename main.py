@@ -386,7 +386,7 @@ def suj_list():
  rate=setting("SUJAN_RATE")or 1;dp=setting("SUJAN_PCT_DEFAULT");pc=suj_pcts();b=suj_balance();out=[]
  for p in ps:
   x=dict(p);pct=pc.get(p["cat"].lower(),dp);x["pct"]=pct
-   x["price"]=int(math.ceil(max(p["cost"]*rate*(1+pct/100),p["cost"]*rate+400)/10)*10)
+  x["price"]=int(math.ceil(max(p["cost"]*rate*(1+pct/100),p["cost"]*rate+400)/10)*10)
   out.append(x)
  return out
 def suj_get(pid):return next((p for p in suj_list()if p["id"]==str(pid)),None)

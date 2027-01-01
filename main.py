@@ -297,7 +297,7 @@ SVC_ICON={
  "patreon":"https://cdn.simpleicons.org/patreon",
  "github":"https://cdn.simpleicons.org/github/ffffff",
  "apple":"https://cdn.simpleicons.org/apple/ffffff",
- "amazon":"https://cdn.simpleicons.org/amazon",
+ "amazon":"https://www.google.com/s2/favicons?domain=amazon.com&sz=64",
  "netflix":"https://cdn.simpleicons.org/netflix",
  "binance":"https://cdn.simpleicons.org/binance",
  "opensea":"https://cdn.simpleicons.org/opensea",
@@ -312,7 +312,7 @@ SVC_ICON={
  "twitter":"https://cdn.simpleicons.org/x/ffffff",
  "discord":"https://cdn.simpleicons.org/discord",
  "snapchat":"https://cdn.simpleicons.org/snapchat",
- "microsoft":"https://cdn.simpleicons.org/microsoft",
+ "microsoft":"https://www.google.com/s2/favicons?domain=microsoft.com&sz=64",
  "paypal":"https://cdn.simpleicons.org/paypal",
  "uber":"https://cdn.simpleicons.org/uber/ffffff",
  "linkedin":"https://www.google.com/s2/favicons?domain=linkedin.com&sz=64",
@@ -1660,7 +1660,8 @@ def web_poll_num(oid):
 @web.route("/numbers")
 def web_numbers():
  uid=web_uid()
- fl={"usa":"🇺🇸","england":"🇬🇧","canada":"🇨🇦","australia":"🇦🇺","germany":"🇩🇪","france":"🇫🇷","netherlands":"🇳🇱","spain":"🇪🇸","italy":"🇮🇹","india":"🇮🇳","nigeria":"🇳🇬","brazil":"🇧🇷","indonesia":"🇮🇩","philippines":"🇵🇭","vietnam":"🇻🇳","russia":"🇷🇺","ukraine":"🇺🇦","poland":"🇵🇱","turkey":"🇹🇷","mexico":"🇲🇽","ghana":"🇬🇭","kenya":"🇰🇪","southafrica":"🇿🇦"}
+ fl={"usa":"🇺🇸","england":"🇬🇧","canada":"🇨🇦","australia":"🇦🇺","germany":"🇩🇪","france":"🇫🇷","netherlands":"🇳🇱","spain":"🇪🇸","italy":"🇮🇹","india":"🇮🇳","nigeria":"🇳🇬","brazil":"🇧🇷","indonesia":"🇮🇩","philippines":"🇵🇭","vietnam":"🇻🇳","russia":"🇷🇺","ukraine":"🇺🇦","poland":"🇵🇱","turkey":"🇹🇷","mexico":"🇲🇽","ghana":"🇬🇭","kenya":"🇰🇪","southafrica":"🇿🇦",
+ "afghanistan":"🇦🇫","albania":"🇦🇱","algeria":"🇩🇿","angola":"🇦🇴","argentina":"🇦🇷","armenia":"🇦🇲","austria":"🇦🇹","azerbaijan":"🇦🇿","bahamas":"🇧🇸","bahrain":"🇧🇭","bangladesh":"🇧🇩","barbados":"🇧🇧","belarus":"🇧🇾","belgium":"🇧🇪","belize":"🇧🇿","benin":"🇧🇯","bhutan":"🇧🇹","bolivia":"🇧🇴","bosnia":"🇧🇦","botswana":"🇧🇼","bulgaria":"🇧🇬","burkinafaso":"🇧🇫","burundi":"🇧🇮","cambodia":"🇰🇭","cameroon":"🇨🇲","chad":"🇹🇩","chile":"🇨🇱","china":"🇨🇳","colombia":"🇨🇴","comoros":"🇰🇲","congo":"🇨🇬","costarica":"🇨🇷","croatia":"🇭🇷","cuba":"🇨🇺","cyprus":"🇨🇾","czechrepublic":"🇨🇿","denmark":"🇩🇰","djibouti":"🇩🇯","dominica":"🇩🇲","dominicanrepublic":"🇩🇴","ecuador":"🇪🇨","egypt":"🇪🇬","elsalvador":"🇸🇻","eritrea":"🇪🇷","estonia":"🇪🇪","ethiopia":"🇪🇹","fiji":"🇫🇯","finland":"🇫🇮","gabon":"🇬🇦","gambia":"🇬🇲","georgia":"🇬🇪","greece":"🇬🇷","grenada":"🇬🇩","guatemala":"🇬🇹","guinea":"🇬🇳","guyana":"🇬🇾","haiti":"🇭🇹","honduras":"🇭🇳","hongkong":"🇭🇰","hungary":"🇭🇺","iceland":"🇮🇸","iran":"🇮🇷","iraq":"🇮🇶","ireland":"🇮🇪","israel":"🇮🇱","ivorycoast":"🇨🇮","jamaica":"🇯🇲","japan":"🇯🇵","jordan":"🇯🇴","kazakhstan":"🇰🇿","kuwait":"🇰🇼","kyrgyzstan":"🇰🇬","laos":"🇱🇦","latvia":"🇱🇻","lebanon":"🇱🇧","lesotho":"🇱🇸","liberia":"🇱🇷","libya":"🇱🇾","lithuania":"🇱🇹","luxembourg":"🇱🇺","macau":"🇲🇴","madagascar":"🇲🇬","malawi":"🇲🇼","malaysia":"🇲🇾","maldives":"🇲🇻","mali":"🇲🇱","malta":"🇲🇹","mauritania":"🇲🇷","mauritius":"🇲🇺","moldova":"🇲🇩","mongolia":"🇲🇳","montenegro":"🇲🇪","morocco":"🇲🇦","mozambique":"🇲🇿","myanmar":"🇲🇲","namibia":"🇳🇦","nepal":"🇳🇵","newzealand":"🇳🇿","nicaragua":"🇳🇮","niger":"🇳🇪","northmacedonia":"🇲🇰","norway":"🇳🇴","oman":"🇴🇲","pakistan":"🇵🇰","palestine":"🇵🇸","panama":"🇵🇦","papuanewguinea":"🇵🇬","paraguay":"🇵🇾","peru":"🇵🇪","portugal":"🇵🇹","puertorico":"🇵🇷","qatar":"🇶🇦","romania":"🇷🇴","rwanda":"🇷🇼","saudiarabia":"🇸🇦","senegal":"🇸🇳","serbia":"🇷🇸","sierraleone":"🇸🇱","singapore":"🇸🇬","slovakia":"🇸🇰","slovenia":"🇸🇮","somalia":"🇸🇴","southkorea":"🇰🇷","srilanka":"🇱🇰","sudan":"🇸🇩","suriname":"🇸🇷","sweden":"🇸🇪","switzerland":"🇨🇭","syria":"🇸🇾","taiwan":"🇹🇼","tajikistan":"🇹🇯","tanzania":"🇹🇿","thailand":"🇹🇭","togo":"🇹🇬","trinidad":"🇹🇹","tunisia":"🇹🇳","turkmenistan":"🇹🇲","uganda":"🇺🇬","unitedarabemirates":"🇦🇪","uruguay":"🇺🇾","uzbekistan":"🇺🇿","venezuela":"🇻🇪","yemen":"🇾🇪","zambia":"🇿🇲","zimbabwe":"🇿🇼"}
  cs=[{"id":c,"name":"UK"if c=="england"else label(c),"flag":fl.get(c,"🌐")}for c in countries()]
  bal_txt=f"₦{bal(uid)[0]:,}"if uid else"Login to buy"
  h="""<style>

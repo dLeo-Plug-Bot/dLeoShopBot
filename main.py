@@ -301,6 +301,22 @@ SVC_ICON={
  "netflix":"https://cdn.simpleicons.org/netflix",
  "binance":"https://cdn.simpleicons.org/binance",
  "opensea":"https://cdn.simpleicons.org/opensea",
+ "whatsapp":"https://cdn.simpleicons.org/whatsapp",
+ "telegram":"https://cdn.simpleicons.org/telegram",
+ "facebook":"https://cdn.simpleicons.org/facebook",
+ "instagram":"https://cdn.simpleicons.org/instagram",
+ "signal":"https://cdn.simpleicons.org/signal",
+ "gmail":"https://cdn.simpleicons.org/gmail",
+ "youtube":"https://cdn.simpleicons.org/youtube",
+ "tiktok":"https://cdn.simpleicons.org/tiktok/ffffff",
+ "twitter":"https://cdn.simpleicons.org/x/ffffff",
+ "discord":"https://cdn.simpleicons.org/discord",
+ "snapchat":"https://cdn.simpleicons.org/snapchat",
+ "microsoft":"https://cdn.simpleicons.org/microsoft",
+ "paypal":"https://cdn.simpleicons.org/paypal",
+ "uber":"https://cdn.simpleicons.org/uber/ffffff",
+ "linkedin":"https://www.google.com/s2/favicons?domain=linkedin.com&sz=64",
+ "spotify":"https://cdn.simpleicons.org/spotify",
 }
 def icon_box(url,letter,size=28):
  box=(f"display:inline-flex;align-items:center;justify-content:center;"
@@ -3197,7 +3213,7 @@ def tx_history(uid,limit=100):
   ts=_ts(at);out.append({"icon":icon,"title":str(title or"")[:80],"ts":ts,"date":fmt_ts(ts),"amt":int(amt or 0),"amt_txt":("+₦"if(amt or 0)>0 else"-₦"if(amt or 0)<0 else"₦")+format(abs(int(amt or 0)),","),"status":status,"kind":kind,"id":id_,"extra":extra or{},"cb":cb})
  for ref,a,st,at in q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST LIMIT %s",(uid,limit))or[]:
   s=PAY_ST.get(str(st),str(st or"Pending").title())
-  add("💰","Wallet funding",at,a if st=="success"else 0 if s=="Canceled"else a,s,"pay",ref,{"ref":ref,"pending":st=="pending"},f"payv:{ref}"if st=="pending"else None)
+  add("💰","Wallet funding",at,a,s,"pay",ref,{"ref":ref,"pending":st=="pending"},f"payv:{ref}"if st=="pending"else None)
  for i,a,ty,n,at in q("SELECT id,amount,type,note,created_at FROM transactions WHERE user_id=%s AND COALESCE(type,'')<>'purchase' AND COALESCE(note,'') NOT IN('Paystack funding','Wallet funding') ORDER BY id DESC LIMIT %s",(uid,limit))or[]:
   n=str(n or"");low=n.lower()
   if low.startswith("referral"):add("🎁","Referral bonus",at,a,"Successful","ref",i)

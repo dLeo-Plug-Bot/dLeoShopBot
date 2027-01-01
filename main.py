@@ -2925,6 +2925,10 @@ def _after(resp):
   r=getattr(g,"setref",None)
   if r and not request.cookies.get("dleo_ref")and str(web_uid()or"")!=r:resp.set_cookie("dleo_ref",r,max_age=30*86400,httponly=True,secure=True,samesite="Lax")
  except Exception:pass
+ resp.headers["X-Frame-Options"]="DENY"
+ resp.headers["X-Content-Type-Options"]="nosniff"
+ resp.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
+ resp.headers["Strict-Transport-Security"]="max-age=31536000"
  return resp
 # ---------- Announcement popup ----------
 def ann():

@@ -3217,7 +3217,7 @@ NUM_ST={"active":"Active","completed":"Completed","cancelled":"Canceled","expire
 def tx_history(uid,limit=100):
  out=[]
  def add(icon,title,at,amt,status,kind,id_,extra=None,cb=None):
-  ts=_ts(at);out.append({"icon":icon,"title":str(title or"")[:80],"ts":ts,"date":fmt_ts(ts),"amt":int(amt or 0),"amt_txt":("+₦"if(amt or 0)>0 else"-₦"if(amt or 0)<0 else"₦")+format(abs(int(amt or 0)),","),"status":status,"kind":kind,"id":id_,"extra":extra or{},"cb":cb})
+  ts=_ts(at);out.append({"icon":icon,"title":str(title or"")[:80],"ts":ts,"date":fmt_ts(ts),"amt":int(amt or 0),"amt_txt":("+₦"if(amt or 0)>0 and status not in("Canceled","Pending")else"-₦"if(amt or 0)<0 else"₦")+format(abs(int(amt or 0)),","),"status":status,"kind":kind,"id":id_,"extra":extra or{},"cb":cb})
  for ref,a,st,at in q("SELECT ref,amount,status,created_at FROM payments WHERE user_id=%s ORDER BY created_at DESC NULLS LAST LIMIT %s",(uid,limit))or[]:
   s=PAY_ST.get(str(st),str(st or"Pending").title())
   add("💰","Wallet funding",at,a,s,"pay",ref,{"ref":ref,"pending":st=="pending"},f"payv:{ref}"if st=="pending"else None)
@@ -3245,7 +3245,7 @@ def tx_html(uid,limit=100):
   elif k=="boost":d=f"<div class=row><span class=muted>Quantity</span><b>{int(e.get('qty')or 0):,}</b></div><p id=l{esc(key)} style='word-break:break-all'>{esc(e['link'])}</p><button type=button class='sbtn y' onclick=\"copyEl('l{esc(key)}',this)\">📋 Copy link</button>"
   elif k=="pay"and e.get("pending"):d=f"<p class=muted>Waiting for your transfer.</p><a class='sbtn y' href='/wallet/check/{esc(e['ref'])}'>✅ Check Payment</a><a class=sbtn href='/wallet/cancel/{esc(e['ref'])}' onclick=\"return confirm('Cancel this funding?')\">❌ Cancel</a>"
   else:d="<p class=muted>No extra details.</p>"
-  cl="ok"if x["amt"]>0 else"bad"if x["amt"]<0 else"muted"
+  cl="muted"if x["status"]in("Canceled","Pending")else"ok"if x["amt"]>0 else"bad"if x["amt"]<0 else"muted"
   h+=f"<details class=txr><summary><span class=txi>{x['icon']}</span><div class=txm><b>{esc(x['title'])}</b><small>{esc(x['date'])}</small></div><div class=txa><b class={cl}>{esc(x['amt_txt'])}</b><small>{esc(x['status'])}</small></div></summary><div class=txd>{d}</div></details>"
  return h+COPY_JS
 # ---------- Maintenance ----------

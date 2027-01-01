@@ -2899,6 +2899,12 @@ def maint_page():
 def _csrf():
  if request.method!="POST":return None
  if "webhook" in request.path:return None
+ if request.path in("/email-login","/register"):
+  ip=(request.headers.get("X-Forwarded-For")or request.remote_addr or"").split(",")[0].strip()
+  k=f"rl:{request.path}:{ip}";n,t=CACHE.get(k,(0,0))
+  if time.time()-t>300:n,t=0,time.time()
+  n+=1;CACHE[k]=(n,t)
+  if n>5:return"Too many tries. Wait 5 minutes.",429
  o=request.headers.get("Origin")or request.headers.get("Referer")or""
  if o and urlparse(o).netloc not in("dleoplug.com.ng","www.dleoplug.com.ng"):return"Bad origin",403
  return None

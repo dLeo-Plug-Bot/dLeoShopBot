@@ -1419,7 +1419,7 @@ def login_back(err,tab="login"):
  nxt=safe_next(request.form.get("next","/"));ref=urlparse(request.referrer or"")
  back=ref.path if ref.netloc in("",request.host)and ref.path and ref.path not in("/email-login","/register","/login")else"/"
  return redirect(back+"?login=1&lerr="+err+"&tab="+tab+"&next="+quote(nxt,safe=""))
-SEO="<link rel='canonical' href='https://dleoplug.com.ng/'><meta property='og:site_name' content='dLeo Plug'><meta property='og:title' content='dLeo Plug'><meta property='og:url' content='https://dleoplug.com.ng/'><script type='application/ld+json'>{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"dLeo Plug\",\"url\":\"https://dleoplug.com.ng/\",\"logo\":\"https://dleoplug.com.ng/icon-192.png\",\"sameAs\":[\"https://t.me/dLeoShopBot\"]}</script>"
+SEO="<meta name='msvalidate.01' content='83A777FAD099AED75BFC62BD008E0CEC'><link rel='canonical' href='https://dleoplug.com.ng/'><link rel='canonical' href='https://dleoplug.com.ng/'><meta property='og:site_name' content='dLeo Plug'><meta property='og:title' content='dLeo Plug'><meta property='og:url' content='https://dleoplug.com.ng/'><script type='application/ld+json'>{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"dLeo Plug\",\"url\":\"https://dleoplug.com.ng/\",\"logo\":\"https://dleoplug.com.ng/icon-192.png\",\"sameAs\":[\"https://t.me/dLeoShopBot\"]}</script>"
 def page(uid,title,active,body):
  b,s=bal(uid)if uid else(0,0)
  nav="".join(f"<a class='{'on'if active==k else''}' href='{u}'><span>{i}</span>{t}</a>"for k,u,i,t in[("home","/","🏠","Home"),("numbers","/numbers","📞","Numbers"),("boost","/boost","🚀","Boost"),("wallet","/wallet","💰","Wallet"),("profile","/profile","👤","Profile")])

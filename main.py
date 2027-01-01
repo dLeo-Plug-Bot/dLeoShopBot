@@ -2896,6 +2896,13 @@ def maint_page():
  t=esc(maint_text()).replace("\n","<br>")
  return f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>{FONT}<link rel=manifest href='/manifest.json'><meta name=theme-color content='#09090d'><title>Maintenance | DLEO PLUG</title><style>{CSS}</style></head><body><main class=wrap style='text-align:center;padding-top:40px'><img src='{LOGO}' alt='DLEO PLUG' style='width:84px;height:84px;border-radius:50%;object-fit:cover;background:#ffd54a'><h1>DLEO <span style='color:#ffd54a'>PLUG</span></h1><div class=card style='text-align:center'><div style='font-size:44px'>🛠️</div><h3>Under maintenance</h3><p style='line-height:1.7'>{t}</p><p class=muted>Buying and wallet funding are paused for now. Your balance is safe.</p><a class=btn href='/'>🔄 Try again</a></div><details style='margin-top:18px'><summary class=muted style='cursor:pointer'>Admin login</summary><div class=card style='text-align:left;margin-top:8px'><form method=post action='/email-login'><input type=hidden name=next value='/admin'><label>Email</label><input type=email name=email required><label>Password</label><input type=password name=password required><button class=btn>Log In</button></form><a class='btn btn2' href='{BOTLINK}?start=weblogin'>✈️ Continue with Telegram</a></div></details></main></body></html>"
 @web.before_request
+def _csrf():
+ if request.method!="POST":return None
+ if "webhook" in request.path:return None
+ o=request.headers.get("Origin")or request.headers.get("Referer")or""
+ if o and urlparse(o).netloc not in("dleoplug.com.ng","www.dleoplug.com.ng"):return"Bad origin",403
+ return None
+@web.before_request
 def _gate():
  try:
   r=request.args.get("ref","")

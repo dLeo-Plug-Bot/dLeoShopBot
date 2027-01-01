@@ -1566,9 +1566,9 @@ def home_page():
  h+="</div><div class=grid>"
  for link,c,t,pr,stk,ok in shown:
   btn=f"<a class=btn href='{link}'>View Details</a>"if ok else"<button class='btn btn2' disabled>Out of Stock</button>"
-  h+=f"<article class='card item' data-cat='{esc(c)}'><span class=tag>{esc(c)}</span><h3>{esc(t)}</h3><div class=price>₦{pr:,}</div><div class=muted>Stock: {esc(stk if ok else 0)}</div>{btn}</article>"
+  h+=f"<article class='card item' data-cat='{esc(c)}' data-link='{link}' data-ok='{1 if ok else 0}' style='cursor:pointer'><span class=tag>{esc(c)}</span><h3>{esc(t)}</h3><div class=price>₦{pr:,}</div><div class=muted>Stock: {esc(stk if ok else 0)}</div>{btn}</article>"
  h+="</div>"if shown else"</div><div class=card>No logs available yet.</div>"
- h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');try{btn.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})}catch(x){};document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}</script>"
+ h+="<script>function filterCat(btn,cat){document.querySelectorAll('.chip').forEach(e=>e.classList.remove('on'));btn.classList.add('on');try{btn.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})}catch(x){};document.querySelectorAll('.item').forEach(e=>e.style.display=!cat||e.dataset.cat==cat?'':'none')}document.addEventListener('click',function(e){var card=e.target.closest('.item');if(card&&card.dataset.ok=='1'&&!e.target.closest('a'))location.href=card.dataset.link})</script>"
  h+="<section class=card style='margin-top:16px'><h2>What is dLeo Plug?</h2><p class=muted>dLeo Plug is Nigeria's online marketplace for cheap logs, virtual numbers and social media boosting, with instant delivery and 24/7 support. The official dLeo Plug website is dleoplug.com.ng. Users can fund their wallet by bank transfer, buy instantly, track orders, and sell as a vendor to earn 80% per sale.</p></section>"
  return page(uid,"Nigerian No.1 Site for Cheapest Logs, Numbers & Boosting","home",h)
 @web.route("/product/<int:pid>")

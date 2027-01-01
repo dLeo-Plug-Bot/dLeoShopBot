@@ -347,7 +347,7 @@ def suj_products():
     print("SUJAN PRODUCT SKIPPED (no id/price) keys:",list(p.keys())[:25],flush=True);continue
    cat=_pick(p,"category_name","category","subcategory_name","subcategory","platform","parent_category","type")
    if isinstance(cat,dict):cat=_pick(cat,"name","title")
-   st=_pick(p,"available_stock","stock_count","stock","available_count","in_stock_count","available","quantity","qty","in_stock","count")
+   st=_pick(p,"available_stock","stock_count","stock_quantity","inventory_count","available_quantity","quantity_available","remaining_stock","stock_available","units_available","available_units","inventory","remaining","units","stock","quantity","qty","available_count","in_stock_count","count","available","in_stock")
    if isinstance(st,bool):st=1 if st else 0
    elif isinstance(st,(list,dict)):st=len(st)
    else:
@@ -467,7 +467,7 @@ def suj_stock(pid):
  def f():
   if not SUJK:return[]
   from concurrent.futures import ThreadPoolExecutor
-  urls=[f"{SUJ}/products/{pid}/stock",f"{SUJ}/products/{pid}/stocks",f"{SUJ}/products/{pid}/inventory",f"{SUJ}/products/{pid}/accounts",f"{SUJ}/products/{pid}/preview",f"{SUJ}/products/{pid}/options",f"{SUJ}/stock/{pid}",f"{SUJ}/inventory/{pid}","https://api.sujanlogsmarketplace.com/reseller/v1/products/%s/stock"%pid,"https://api.sujanlogsmarketplace.com/api/v1/products/%s/stock"%pid]
+  urls=[(f"{SUJ}/products/{quote(str(pid),safe='')}/{s}").rstrip("/") for s in("stock","previews","preview","options","inventory","accounts","stocks","items","logs","inventory-items","stock-options","available-stock","public-previews","")]+[f"{SUJ}/stock/{quote(str(pid),safe='')}",f"{SUJ}/inventory/{quote(str(pid),safe='')}"]
   def one(u):
    try:
     r=requests.get(u,headers=SUJH,timeout=8);print("SUJAN STOCK TRY",u,r.status_code,flush=True)

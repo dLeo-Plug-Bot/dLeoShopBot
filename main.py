@@ -1736,9 +1736,160 @@ def web_poll_boost(oid):
 @web.route("/boost")
 def web_boost():
  uid=web_uid()
- h="<h1>Boost Accounts</h1><p class=sub>Choose platform. Real services, live prices.</p><a class=list href='/my-boosts'><b>My Boost Orders</b><div class=muted>Track status</div></a><div class=grid>"
- for p in PLAT:h+=f"<a class=card href='/boost/{esc(p)}'><span class=tag>Platform</span><h3>{esc(p)}</h3><div class=muted>View services</div></a>"
- return page(uid,"Boost","boost",h+"</div>")
+ rows=[]
+ for x in services():
+  p=plat_of(x)
+  rows.append({"id":x["id"],"name":x["name"],"cat":x["cat"],
+               "plat":p,"icon":svc_icon(x["name"],p),
+               "rate":x["rate"],"min":x["min"],"max":x["max"],
+               "p1000":bprice(x["rate"],1000)})
+ chips=""
+ for p in PLAT:
+  chips+=(f"<button type=button class=bst-chip data-plat='{esc(p)}' "
+          f"onclick=\"bstPlat('{esc(p)}')\">{plat_icon(p,24)}"
+          f"<span>{esc(p)}</span></button>")
+ data=json.dumps(rows).replace("</","<\\/")
+ bal_txt=f"₦{bal(uid)[0]:,}" if uid else "Login to boost"
+ h="""<style>
+.bst-chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
+.bst-chips::-webkit-scrollbar{display:none}
+.bst-chip{display:flex;align-items:center;gap:7px;flex:none;padding:7px 13px 7px 7px;
+ border-radius:999px;background:#14141b;border:1px solid #2a2a35;color:#fff;
+ font-weight:800;font-size:13px;cursor:pointer}
+.bst-chip.on{background:#ffd54a;color:#09090d;border-color:#ffd54a}
+.bst-wrap{position:relative}
+.bst-svc{width:100%;display:flex;align-items:center;gap:10px;text-align:left;
+ background:#0f0f14;border:1px solid #2a2a35;border-radius:14px;
+ padding:12px;color:#fff;cursor:pointer}
+.bst-svc b{flex:1;font-size:14px;line-height:1.35}
+.bst-panel{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:30;
+ background:#17171f;border:1px solid #333340;border-radius:16px;
+ padding:10px;box-shadow:0 18px 50px rgba(0,0,0,.65)}
+.bst-list{max-height:320px;overflow-y:auto;margin-top:8px}
+.bst-row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;
+ background:none;border:0;border-bottom:1px solid #24242f;color:#fff;
+ padding:11px 4px;cursor:pointer}
+.bst-row b{flex:1;font-size:13px;line-height:1.35;font-weight:700}
+.bst-row small{display:block;color:#a7a7b3;margin-top:2px}
+.bst-price{color:#ffd54a;font-weight:900;white-space:nowrap;font-size:13px}
+.bst-total{display:flex;justify-content:space-between;align-items:center;
+ background:#0f0f14;border:1px solid #2a2a35;border-radius:14px;
+ padding:14px;margin:14px 0}
+</style>
+<h1>Boost Accounts</h1>
+<p class=sub>Choose platform, pick service, boost instantly.</p>
+<div class=row><a class=muted href='/my-boosts'>My Boost Orders</a>
+<b class=price>__BAL__</b></div>
+<div class=bst-chips id=bstChips>__CHIPS__</div>
+<div class=card>
+<label>Service</label>
+<div class=bst-wrap>
+<button type=button class=bst-svc id=bstSvcBtn onclick="bstToggle()">
+<span id=bstSvcIcon></span><b id=bstSvcName>Select service</b>
+<span class=bst-price id=bstSvcPrice></span><span>⌄</span>
+</button>
+<div class=bst-panel id=bstPanel hidden>
+<input id=bstSearch placeholder="Search followers, likes, views..."
+ oninput="bstRender()" autocomplete=off>
+<div class=bst-list id=bstList></div>
+</div>
+</div>
+<form method=post action='/boost/buy' onsubmit="return bstCheck()">
+<input type=hidden name=sid id=bstSid>
+<label>Quantity</label>
+<input id=bstQty name=qty type=number required oninput="bstCalc()">
+<p class=muted id=bstMinMax></p>
+<label>Link / Username</label>
+<input name=link required placeholder="Paste link or username">
+<div class=bst-total><span class=muted>Total</span>
+<span class=price id=bstTotal>₦0</span></div>
+<button class=btn id=bstBtn>Boost Now</button>
+</form>
+</div>
+<script>
+var BST=__DATA__,bstPlatName='Instagram',bstSvc=null;
+var BST_RATE=__RATE__,BST_MARKUP=__MARKUP__;
+function bstMoney(n){return '₦'+Math.ceil(n).toLocaleString()}
+function bstPrice(s,q){
+ var c=s.rate*q*BST_RATE/1000;
+ var floor=c<200?150:300;
+ var profit=Math.max(floor,c*BST_MARKUP/100);
+ return Math.ceil(c+profit);
+}
+function bstPlat(p){
+ bstPlatName=p;
+ document.querySelectorAll('.bst-chip').forEach(function(e){
+  e.classList.toggle('on',e.dataset.plat==p);
+ });
+ var first=BST.find(function(s){return s.plat==p});
+ if(first)bstSelect(first.id);
+ bstRender();
+}
+function bstToggle(){
+ var panel=document.getElementById('bstPanel');
+ panel.hidden=!panel.hidden;
+ if(!panel.hidden){
+  document.getElementById('bstSearch').focus();
+  bstRender();
+ }
+}
+function bstRender(){
+ var q=document.getElementById('bstSearch').value.toLowerCase();
+ var rows=BST.filter(function(s){
+  return s.plat==bstPlatName &&
+   (!q||s.name.toLowerCase().includes(q)||
+    s.cat.toLowerCase().includes(q));
+ }).slice(0,80);
+ document.getElementById('bstList').innerHTML=rows.length?rows.map(function(s){
+  return '<button type=button class=bst-row onclick="bstSelect(\\''+s.id+'\\')">'+
+   s.icon+'<b>'+s.name+'<small>Min '+s.min.toLocaleString()+
+   ' • Max '+s.max.toLocaleString()+'</small></b>'+
+   '<span class=bst-price>'+bstMoney(s.p1000)+' / 1k</span></button>';
+ }).join(''):'<p class=muted style="padding:12px">No service found.</p>';
+}
+function bstSelect(id){
+ bstSvc=BST.find(function(s){return s.id==id});
+ if(!bstSvc)return;
+ document.getElementById('bstSid').value=bstSvc.id;
+ document.getElementById('bstSvcIcon').innerHTML=bstSvc.icon;
+ document.getElementById('bstSvcName').textContent=bstSvc.name;
+ document.getElementById('bstSvcPrice').textContent=
+  bstMoney(bstSvc.p1000)+' / 1k';
+ var qty=document.getElementById('bstQty');
+ qty.min=bstSvc.min;qty.max=bstSvc.max;
+ if(!qty.value||qty.value<bstSvc.min)qty.value=bstSvc.min;
+ document.getElementById('bstMinMax').textContent=
+  'Min '+bstSvc.min.toLocaleString()+
+  ' • Max '+bstSvc.max.toLocaleString();
+ document.getElementById('bstPanel').hidden=true;
+ bstCalc();
+}
+function bstCalc(){
+ if(!bstSvc)return;
+ var q=parseInt(document.getElementById('bstQty').value)||0;
+ var total=bstPrice(bstSvc,q);
+ document.getElementById('bstTotal').textContent=bstMoney(total);
+ document.getElementById('bstBtn').textContent=
+  'Boost Now • '+bstMoney(total);
+}
+function bstCheck(){
+ if(!bstSvc){alert('Select service first');return false}
+ return confirm('Place this boost order?');
+}
+document.addEventListener('click',function(e){
+ var wrap=document.querySelector('.bst-wrap');
+ if(wrap&&!wrap.contains(e.target)){
+  document.getElementById('bstPanel').hidden=true;
+ }
+});
+bstPlat('Instagram');
+</script>"""
+ h=h.replace("__CHIPS__",chips)
+ h=h.replace("__DATA__",data)
+ h=h.replace("__BAL__",bal_txt)
+ h=h.replace("__RATE__",str(setting("GLOBERBOOST_RATE")))
+ h=h.replace("__MARKUP__",str(setting("GLOBERBOOST_MARKUP")))
+ return page(uid,"Boost","boost",h)
 @web.route("/boost/<platform>")
 def web_boost_services(platform):
  uid=web_uid()

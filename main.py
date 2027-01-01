@@ -331,7 +331,7 @@ def icon_box(url,letter,size=28):
  if url:
   return (f"<span style='{box}'>"
           f"<img src='{url}' width='{size-12}' height='{size-12}' "
-          f"alt='' loading='lazy' onerror=\"this.outerHTML='{esc(letter)}'\"">"
+          f"alt='' loading='lazy' onerror=\"this.outerHTML='{esc(letter)}'\">"
           f"</span>")
  return (f"<span style='{box};color:#ffd54a;font-weight:900;"
          f"font-size:{size//2}px'>{esc(letter)}</span>")

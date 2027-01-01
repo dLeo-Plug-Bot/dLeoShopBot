@@ -1384,7 +1384,7 @@ LOGIN_MODAL="""<div id=loginmodal class=lm><div class=lmback onclick='closeLogin
 CSS+=".payc{background:#121212;border:1px solid #262626;border-radius:14px;padding:12px;margin:8px 0;font-size:13px}.payc h3{font-size:15px;margin:6px 0 1px}.payc .muted{font-size:12px}.payr{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid #1e1e1e}.payr span{color:#8b8c90;flex:none}.payr b{text-align:right;word-break:break-word;font-weight:700}.payc .sbtn{width:100%;margin-top:8px}.payc .btn{margin-top:8px;padding:11px}"
 AUTH_JS="""<script>
 var LM_NEXT='/';
-var LM_ERR={bad:'Incorrect email or password.',invalid:'Enter a username, a valid email and a password of at least 6 characters.',taken:'That username is not available. Choose another one.',email:'An account with this email already exists. Please log in.'};
+var LM_ERR={bad:'Incorrect email or password.',invalid:'Enter a username, a valid email and a password of at least 6 characters.',taken:'That username is not available. Choose another one.',email:'An account with this email already exists. Please log in.',wait:'Too many tries. Wait 5 minutes and try again.'};
 function lmClean(){var p=new URLSearchParams(location.search);['login','lerr','next','tab'].forEach(function(k){p.delete(k)});var s=p.toString();return location.pathname+(s?'?'+s:'')}
 function lmTab(t){var l=t!='register';document.getElementById('lm-login').hidden=!l;document.getElementById('lm-register').hidden=l;document.getElementById('tab-login').className=l?'on':'';document.getElementById('tab-register').className=l?'':'on'}
 function openLogin(next,err,tab){LM_NEXT=next||lmClean();document.querySelectorAll('.lmnext').forEach(function(i){i.value=LM_NEXT});var e=document.getElementById('lmerr');if(err&&LM_ERR[err]){e.textContent=LM_ERR[err];e.hidden=false}else{e.hidden=true}lmTab(tab||(err&&err!='bad'?'register':'login'));document.getElementById('loginmodal').classList.add('open');document.body.style.overflow='hidden'}
@@ -2904,7 +2904,7 @@ def _csrf():
   k=f"rl:{request.path}:{ip}";n,t=CACHE.get(k,(0,0))
   if time.time()-t>300:n,t=0,time.time()
   n+=1;CACHE[k]=(n,t)
-  if n>5:return"Too many tries. Wait 5 minutes.",429
+  if n>5:return login_back("wait","register"if request.path=="/register"else"login")
  o=request.headers.get("Origin")or request.headers.get("Referer")or""
  if o and urlparse(o).netloc not in("dleoplug.com.ng","www.dleoplug.com.ng"):return"Bad origin",403
  return None

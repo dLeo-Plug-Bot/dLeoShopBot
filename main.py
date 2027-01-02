@@ -2632,7 +2632,8 @@ def dash_rates():
  h="<h1>Set Rates 💲</h1><p class=sub>Each service has its own rate and markup. Changing one never changes the other. New prices show on the website and bot immediately; old orders keep their price.</p>"
  h+=card("sim","📞 Numbers (5sim)","per number","FIVESIM_RATE","FIVESIM_MARKUP","0.10","Final price = cost × rate + markup %. Manual Bulk Prices still override.")
  h+=card("globe","🚀 Boost (GloberBoost)","per 1,000","GLOBERBOOST_RATE","GLOBERBOOST_MARKUP","1.00","Final price = cost × rate + markup % (minimum ₦50 per order).")
- h+="<div class=card style='margin-top:12px'><p class=muted style='margin:0'>Sujan log markups stay on the 🔌 Sujan API page.</p><a class=sbtn href='/admin/sujan'>Open Sujan markups</a></div>"
+CACHE.pop("suj_bal",None);sb=suj_balance()
+h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>🔌 Sujan Logs</h3><div class=row><span class=muted>Balance</span><b>{'🟢 ₦'+format(sb,',.2f')if sb is not None else'Could not read'}</b></div><form method=post action='/admin/sujan'><label>Default markup %</label><input name=SUJAN_PCT_DEFAULT value='{setting('SUJAN_PCT_DEFAULT'):g}' inputmode=decimal><label>Currency rate</label><input name=SUJAN_RATE value='{setting('SUJAN_RATE'):g}' inputmode=decimal><button class=btn>Save Sujan</button></form><a class=sbtn href='/admin/sujan'>Per-category markups + API test</a></div>"
  return apage(uid,"Rates","dashboard",h)
 @web.route("/admin/sujan",methods=["GET","POST"])
 def dash_sujan():

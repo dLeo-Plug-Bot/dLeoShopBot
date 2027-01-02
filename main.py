@@ -3122,7 +3122,7 @@ def admin_orders():
   for oid,c,ti,pr,stt,at,buyer,un,src_,det,cost,shown_id in rows:
    costs=f" • Cost ₦{(cost or 0)*(setting('SUJAN_RATE')or 1):,.0f}"if src_=="sujan"and cost else""
    x=f"<div class=card style='margin:10px 0'><span class=tag>🪵 Log • {'Sujan API'if src_=='sujan'else'Store'} • Order {esc(shown_id)if stt!='api_check'else'Pending'}</span><h3>{esc(' | '.join(v for v in(c,ti)if v))}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,}{costs} • {esc(str(at or'')[:16])}</p>{_badge(stt)}"
-   if stt=="api_check":x+=f"<p class=muted>Sujan did not answer. Check your Sujan order history, then deliver or refund.</p><form method=post action='/admin/orders/{oid}/deliver'><textarea name=details rows=3 required placeholder='Paste the log details from Sujan'></textarea><button class='sbtn y'>Deliver</button></form><form method=post action='/admin/orders/{oid}/refund' onsubmit=\"return confirm('Refund this buyer?')\"><button class='sbtn r'>Refund</button></form>"
+   if stt in("api_check","processing"):x+=f"<p class=muted>Sujan did not answer. Check your Sujan order history, then deliver or refund.</p><form method=post action='/admin/orders/{oid}/deliver'><textarea name=details rows=3 required placeholder='Paste the log details from Sujan'></textarea><button class='sbtn y'>Deliver</button></form><form method=post action='/admin/orders/{oid}/refund' onsubmit=\"return confirm('Refund this buyer?')\"><button class='sbtn r'>Refund</button></form>"
    elif det:x+=f"<details><summary class=muted style='margin-top:8px;cursor:pointer'>Show backend / delivery</summary><div class=bk id=od{oid}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('od{oid}',this)\">📋 Copy</button></details>"
    cards.append((str(at or""),x+"</div>"))
  if typ in("all","numbers"):
@@ -3146,13 +3146,13 @@ def admin_orders():
 def admin_order_deliver(oid):
  if not admin_ok():return admin_denied()
  d=request.form.get("details","").strip()
- r=q("UPDATE log_stock SET status='sold',details=%s WHERE id=%s AND status='api_check'RETURNING buyer_id,api_title,COALESCE(NULLIF(external_id,''),id::text)",(d,oid),1)if d else None
+ r=q("UPDATE log_stock SET status='sold',details=%s WHERE id=%s AND status IN('api_check','processing')RETURNING buyer_id,api_title,COALESCE(NULLIF(external_id,''),id::text)",(d,oid),1)if d else None
  if r:send(r[0],f"✅ Your log order {r[2]} is ready.\n{r[1] or''}\n\n{d}")
  return redirect("/admin/orders")
 @web.route("/admin/orders/<int:oid>/refund",methods=["POST"])
 def admin_order_refund(oid):
  if not admin_ok():return admin_denied()
- r=q("UPDATE log_stock SET status='api_refunded' WHERE id=%s AND status='api_check'RETURNING buyer_id,sold_price,COALESCE(NULLIF(external_id,''),id::text)",(oid,),1)
+ r=q("UPDATE log_stock SET status='api_refunded' WHERE id=%s AND status IN('api_check','processing')RETURNING buyer_id,sold_price,COALESCE(NULLIF(external_id,''),id::text)",(oid,),1)
  if r and r[1]:refund(r[0],r[1],f"Refund: log order {r[2]}");send(r[0],f"↩️ Log order {r[2]} could not be completed. ₦{r[1]:,} has been refunded to your wallet.")
  return redirect("/admin/orders")
 @web.route("/paystack/callback")

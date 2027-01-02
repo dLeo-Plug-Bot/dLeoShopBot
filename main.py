@@ -3039,19 +3039,34 @@ def dash_log_edit(pid):
 def admin_orders():
  uid=admin_uid()
  if not uid:return admin_denied()
+ typ=request.args.get("type","all")
  src=request.args.get("src","");w=" AND COALESCE(s.source,'')='sujan'"if src=="sujan"else(" AND COALESCE(s.source,'')<>'sujan'"if src=="store"else"")
- t=q("SELECT COUNT(*),COUNT(*)FILTER(WHERE status='sold'),COALESCE(SUM(sold_price)FILTER(WHERE status='sold'),0),COUNT(*)FILTER(WHERE status IN('api_check','processing'))FROM log_stock s WHERE status NOT IN('available','paused')"+w,(),1)
- rows=q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.status,s.sold_at,s.buyer_id,u.username,COALESCE(s.source,''),s.details,s.api_cost,COALESCE(NULLIF(s.external_id,''),s.id::text)FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.status NOT IN('available','paused')"+w+" ORDER BY(s.status='api_check')DESC,s.id DESC LIMIT 100")or[]
- chips="<div class=cats>"+"".join(f"<a class='chip{' on'if src==k else''}' href='/admin/orders{('?src='+k)if k else''}'>{lab}</a>"for k,lab in[("","All"),("store","Store"),("sujan","Sujan API")])+"</div>"
- h=f"<h1>Orders 🛍️</h1><p class=sub>All log purchases • Admin + Vendor + Sujan API</p>{chips}<div class=stats><div class=stat><small>Orders</small><b>{t[0]}</b></div><div class=stat><small>Delivered</small><b class=ok>{t[1]}</b></div><div class=stat><small>Revenue</small><b style='font-size:17px'>₦{t[2]:,}</b></div><div class=stat><small>Needs check</small><b class=bad>{t[3]}</b></div></div>"
- if not rows:h+="<div class=card>No orders yet.</div>"
- for oid,c,ti,pr,stt,at,buyer,un,src_,det,cost,shown_id in rows:
-  costs=f" • Cost ₦{(cost or 0)*(setting('SUJAN_RATE')or 1):,.0f}"if src_=="sujan"and cost else""
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>{'Sujan API'if src_=='sujan'else'Store'} • Order {esc(shown_id)if stt!='api_check'else'Pending'}</span><h3>{esc(' | '.join(x for x in(c,ti)if x))}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,}{costs} • {esc(str(at or'')[:16])}</p>{_badge(stt)}"
-  if stt=="api_check":h+=f"<p class=muted>Sujan did not answer. Check your Sujan order history, then deliver or refund.</p><form method=post action='/admin/orders/{oid}/deliver'><textarea name=details rows=3 required placeholder='Paste the log details from Sujan'></textarea><button class='sbtn y'>Deliver</button></form><form method=post action='/admin/orders/{oid}/refund' onsubmit=\"return confirm('Refund this buyer?')\"><button class='sbtn r'>Refund</button></form>"
-  elif det:h+=f"<details><summary class=muted style='margin-top:8px;cursor:pointer'>Show backend</summary><div class=bk id=od{oid}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('od{oid}',this)\">📋 Copy</button></details>"
-  h+="</div>"
- return apage(uid,"Orders","orders",h)
+ cards=[]
+ if typ in("all","logs"):
+  rows=q("SELECT s.id,COALESCE(p.category,s.api_category),COALESCE(p.title,s.api_title),COALESCE(s.sold_price,p.price),s.status,s.sold_at,s.buyer_id,u.username,COALESCE(s.source,''),s.details,s.api_cost,COALESCE(NULLIF(s.external_id,''),s.id::text)FROM log_stock s LEFT JOIN log_products p ON p.id=s.product_id LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.status NOT IN('available','paused')"+w+" ORDER BY(s.status='api_check')DESC,s.id DESC LIMIT 50")or[]
+  for oid,c,ti,pr,stt,at,buyer,un,src_,det,cost,shown_id in rows:
+   costs=f" • Cost ₦{(cost or 0)*(setting('SUJAN_RATE')or 1):,.0f}"if src_=="sujan"and cost else""
+   x=f"<div class=card style='margin:10px 0'><span class=tag>🪵 Log • {'Sujan API'if src_=='sujan'else'Store'} • Order {esc(shown_id)if stt!='api_check'else'Pending'}</span><h3>{esc(' | '.join(v for v in(c,ti)if v))}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,}{costs} • {esc(str(at or'')[:16])}</p>{_badge(stt)}"
+   if stt=="api_check":x+=f"<p class=muted>Sujan did not answer. Check your Sujan order history, then deliver or refund.</p><form method=post action='/admin/orders/{oid}/deliver'><textarea name=details rows=3 required placeholder='Paste the log details from Sujan'></textarea><button class='sbtn y'>Deliver</button></form><form method=post action='/admin/orders/{oid}/refund' onsubmit=\"return confirm('Refund this buyer?')\"><button class='sbtn r'>Refund</button></form>"
+   elif det:x+=f"<details><summary class=muted style='margin-top:8px;cursor:pointer'>Show backend / delivery</summary><div class=bk id=od{oid}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('od{oid}',this)\">📋 Copy</button></details>"
+   cards.append((str(at or""),x+"</div>"))
+ if typ in("all","numbers"):
+  rows=q("SELECT n.id,n.number_title,n.phone,n.price,n.status,n.external_id,n.code,n.created_at,n.user_id,u.username FROM number_orders n LEFT JOIN users u ON u.user_id=n.user_id ORDER BY n.id DESC LIMIT 50")or[]
+  for oid,ti,phone,pr,stt,ext,code,at,buyer,un in rows:
+   det=f"Number: {phone or'-'}\nCode/OTP: {code or'Not yet'}\nExternal ID: {ext or'-'}"
+   x=f"<div class=card style='margin:10px 0'><span class=tag>📞 Number • Order {oid}</span><h3>{esc(ti or'Number')}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,} • {esc(str(at or'')[:16])}</p>{_badge(stt)}<details><summary class=muted style='margin-top:8px;cursor:pointer'>Show delivery</summary><div class=bk id=no{oid}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('no{oid}',this)\">📋 Copy</button></details></div>"
+   cards.append((str(at or""),x))
+ if typ in("all","boost"):
+  rows=q("SELECT b.id,b.title,b.link,b.price,b.qty,b.status,b.external_id,b.created_at,b.user_id,u.username FROM boost_orders b LEFT JOIN users u ON u.user_id=b.user_id ORDER BY b.id DESC LIMIT 50")or[]
+  for oid,ti,link,pr,qty,stt,ext,at,buyer,un in rows:
+   det=f"Link: {link or'-'}\nQuantity: {qty or 0:,}\nExternal ID: {ext or'-'}"
+   x=f"<div class=card style='margin:10px 0'><span class=tag>🚀 Boost • Order {oid}</span><h3>{esc(ti or'Boost')}</h3><p class=muted>@{esc(un or'-')} ({buyer}) • ₦{(pr or 0):,} • Qty {qty or 0:,} • {esc(str(at or'')[:16])}</p>{_badge(stt)}<details><summary class=muted style='margin-top:8px;cursor:pointer'>Show delivery</summary><div class=bk id=bo{oid}>{esc(det)}</div><button type=button class=sbtn onclick=\"copyEl('bo{oid}',this)\">📋 Copy</button></details></div>"
+   cards.append((str(at or""),x))
+ cards.sort(key=lambda z:z[0],reverse=True)
+ chips="<div class=cats>"+"".join(f"<a class='chip{' on'if src==k else''}' href='/admin/orders?type=logs{('&src='+k)if k else''}'>{lab}</a>"for k,lab in[("","All Logs"),("store","Store"),("sujan","Sujan API")])+"</div>"if typ=="logs"else""
+ h=f"<h1>All Orders 🛍️</h1><p class=sub>Logs + Numbers + Boost, with delivery / backend details</p>{chips}"
+ h+="".join(x for _,x in cards[:100])if cards else"<div class=card>No orders yet.</div>"
+ return apage(uid,"All Orders","orders",h)
 @web.route("/admin/orders/<int:oid>/deliver",methods=["POST"])
 def admin_order_deliver(oid):
  if not admin_ok():return admin_denied()

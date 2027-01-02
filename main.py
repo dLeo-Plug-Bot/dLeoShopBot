@@ -679,13 +679,13 @@ def suj_buy(uid,pid,uname="",sel=None,exact=True,qty=1):
    if low:CACHE.pop("suj_bal",None);suj_low(suj_balance())
    if sel and not low and r.status_code in(400,404,409,422):return False,"❌ That log was just bought by someone else. You were refunded. Open the log again to get the next one.",None,p,None
    return False,"Not available now, try again later",None,p,None
-   if not det:
-    q("UPDATE log_stock SET status='api_check',api_response=%s,external_id=%s WHERE id=%s",(raw,str(ext or""),oid))
-    if sid:send(sid,f"⚠️ SUJAN ORDER NEEDS CHECK\nOrder ID: {ext or oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid}) paid ₦{price:,}\nSujan did not return clear log details. Check Sujan, then deliver or refund in admin.")
-    return False,"⏳ Your order is being confirmed. If it fails, admin will refund you.",None,p,None
-   q("UPDATE log_stock SET status='sold',details=%s,api_response=%s,external_id=%s WHERE id=%s",(det,raw,str(ext or""),oid))
-   if sid:send(sid,f"🔌 API LOG SALE\nOrder ID: {ext or oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid})\nSold: ₦{price:,} • Cost: ₦{p['cost']*(setting('SUJAN_RATE')or 1):,.0f}\nProfit: ₦{price-p['cost']*(setting('SUJAN_RATE')or 1):,.0f}")
-   return True,"✅ Log Purchased",det,p,str(ext or oid)
+  if not det:
+   q("UPDATE log_stock SET status='api_check'...
+   if sid:send(sid,f"⚠️ SUJAN ORDER NEEDS CHECK...
+   return False,"⏳ Your order is being confirmed...
+  q("UPDATE log_stock SET status='sold'...
+  if sid:send(sid,f"🔌 API LOG SALE...
+  return True,"✅ Log Purchased",det,p,str(ext or oid)
  finally:LOCKS.discard(key)
 def catcb(c):
  s="logcat:"+str(c)
@@ -1476,7 +1476,7 @@ function ok(u){
  if(/\\.(png|jpg|jpeg|gif|svg|ico|css|js|json|txt|pdf|zip)$/i.test(u.pathname))return false;
  return true;
 }
-function bar(on){var b=document.getElementById('topbar');if(!b){b=document.createElement('div');b.id='topbar';document.body.appendChild(b)}b.style.width=on?'70%':'0'}
+function bar(on){var b=document.getElementById('topbar');if(!b){b=document.createElement('div');b.id='topbar';b.style.cssText='position:fixed;top:0;left:0;height:3px;background:#ffd54a;z-index:999;transition:width .25s;width:0';document.body.appendChild(b)}b.style.width=on?'75%':'0'}
 function runScripts(root){
  root.querySelectorAll('script').forEach(function(s){
   var n=document.createElement('script');
@@ -1540,7 +1540,7 @@ document.addEventListener('submit',function(e){
 });
 window.addEventListener('pageshow',function(){bar(false)});
 var idle=window.requestIdleCallback||function(f){setTimeout(f,800)};
-idle(function(){document.querySelectorAll('.nav a[href],.mnav a[href]').forEach(pre)});
+idle(function(){document.querySelectorAll('.nav a[href],.mnav a[href],.snav a[href],.chip[href],.acts a[href]').forEach(pre)});
 })();</script>"""
 LOGO="/static/icon.png.PNG"
 CSS+="body{accent-color:#ffd54a;-webkit-tap-highlight-color:transparent}button,input,select,textarea{font-family:inherit}:focus{outline:none}:focus-visible{outline:2px solid #ffd54a;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#ffd54a}a{color:inherit}summary{color:#a7a7b3}[hidden]{display:none!important}.ghost{background:transparent;color:#fff;border:1px solid #2a2a35}.chip{color:#fff;cursor:pointer;font-size:14px}.chip.on{color:#09090d}.cats{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 0 10px;margin:4px 0 6px}.cats::-webkit-scrollbar{display:none}.cats .chip{flex:none;white-space:nowrap;margin:0}.back{margin:14px 0 4px}.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.dbtn{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:104px;padding:16px 14px;background:#14141b;border:1px solid #24242f;border-radius:20px;color:#fff;text-decoration:none}.dbtn .de{font-size:30px;line-height:1}.dbtn b{font-size:15px;color:#fff}.dbtn small{color:#a7a7b3;font-size:12px}.dbtn:active{border-color:#ffd54a}.dbtn i{position:absolute;top:10px;right:10px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ffd54a;color:#09090d;font-style:normal;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center}.sec{font-size:13px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#a7a7b3;margin:20px 0 4px}.fab{position:fixed;right:16px;bottom:96px;z-index:10;width:58px;height:58px;display:flex;align-items:center;justify-content:center;background:#ffd54a;color:#09090d;border-radius:50%;font-size:26px;box-shadow:0 8px 24px rgba(0,0,0,.45);text-decoration:none}.fab i{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#09090d;color:#ffd54a;border:2px solid #ffd54a;font-style:normal;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center}"
@@ -2974,11 +2974,11 @@ def admin_products():
  for pid,c,t,pr,stt,vid,owner,n,pn,cst in shown[:200]:
   who=owners.get(str(vid),owner or f"Vendor {vid}")
   extra=(f"<span class='badge b-wait'>Category paused</span>"if cst!="active"else"")+(f"<span class='badge b-wait'>{pn} backend paused</span>"if pn else"")
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>{esc(c)}</span><h3>{esc(t)}</h3><p class=muted>by {esc(who)} • <b class=price style='font-size:15px'>₦{(pr or 0):,}</b></p>{_badge(stt)}<span class='badge {'b-ok'if n else'b-bad'}'>Stock {n}</span>{extra}<div class=acts><a class=sbtn href='/admin/products/{pid}/edit'>✏️ Edit</a><a class=sbtn href='/admin/products/{pid}/backend'>🔑 Backend</a><form method=post action='/admin/products/{pid}/toggle'><button class='sbtn y'>{'⏸ Pause'if stt=='active'else'▶️ Resume'}</button></form><form method=post action='/admin/products/{pid}/delete' onsubmit=\"return confirm('Remove this log and its unsold backend? Sold logs stay in buyers\\' history.')\"><button class='sbtn r'>🗑 Remove</button></form></div></div>"
+  h+=f"<div class=card style='margin:8px 0;padding:10px 12px'><div style='display:flex;justify-content:space-between;gap:10px;align-items:center'><b style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px'>{esc(c)} • {esc(t)}</b><b class=price style='font-size:14px;flex:none'>₦{(pr or 0):,}</b></div><p class=muted style='margin:4px 0 0;font-size:12px;text-transform:uppercase'>Stock {n} • {esc(stt)} • by {esc(who)}</p>{extra}<div class=acts style='margin-top:6px'><a class=sbtn style='padding:7px 11px;margin-top:4px' href='/admin/products/{pid}/edit'>✏️ Edit</a><form method=post action='/admin/products/{pid}/delete' onsubmit=\"return confirm('Remove this log and its unsold logs? Sold logs stay in buyers\\' history.')\"><button class='sbtn r' style='padding:7px 11px;margin-top:4px'>🗑 Delete</button></form><form method=post action='/admin/products/{pid}/toggle'><button class='sbtn y' style='padding:7px 11px;margin-top:4px'>{'⏸️ Pause'if stt=='active'else'▶️ Resume'}</button></form></div></div>"
  if len(shown)>200:h+="<p class=muted>Showing first 200 store logs. Use search to find others.</p>"
  for x in ashown[:200]:
   rate=setting("SUJAN_RATE")or 1
-  h+=f"<div class=card style='margin:10px 0'><span class=tag>Sujan API • {esc(x['cat'])}</span><h3>{esc(x['title'])}</h3><p class=muted>Cost ₦{x['cost']*rate:,.0f} • Markup {x['pct']:g}% • Sells ₦{x['price']:,}</p><span class='badge {'b-ok'if x['stock']!=0 else'b-bad'}'>{'Stock '+esc(sstock(x))if x['stock']!=0 else'Out of stock'}</span><div class=acts><a class=sbtn href='/admin/sujan'>🔌 Markup settings</a><a class=sbtn href='/admin/orders?src=sujan'>🛍️ Sujan orders</a></div></div>"
+  h+=f"<div class=card style='margin:8px 0;padding:10px 12px'><div style='display:flex;justify-content:space-between;gap:10px;align-items:center'><b style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px'>[Sujan API • {esc(x['cat'])}] | {esc(x['title'])}</b><b class=price style='font-size:14px;flex:none'>₦{x['price']:,}</b></div><p class=muted style='margin:4px 0 0;font-size:12px;text-transform:uppercase'>Stock {esc(sstock(x))if x['stock']!=0 else 0} • {'Active'if x['stock']!=0 else'Out of stock'} • Cost ₦{x['cost']*rate:,.0f} • Markup {x['pct']:g}%</p><div class=acts style='margin-top:6px'><a class=sbtn style='padding:7px 11px;margin-top:4px' href='/admin/sujan'>🔌 Markup</a><a class=sbtn style='padding:7px 11px;margin-top:4px' href='/admin/orders?src=sujan'>🛍️ Orders</a></div></div>"
  return apage(uid,"Products","products",h)
 def _product_form(action,cat="",title="",desc="",price="",new=False,cancel="/admin/products"):
  opts="".join(f"<option{' selected'if c==cat else''}>{esc(c)}</option>"for c in _cats())
@@ -3010,7 +3010,7 @@ def admin_product_edit(pid):
   cat,title,desc,price=_pform()
   if not cat or not title or price<=0:return apage(uid,"Edit Product","products","<div class=card>❌ Fill category, title and price.</div>"+_product_form(f"/admin/products/{pid}/edit",cat,title,desc,price))
   q("UPDATE log_products SET category=%s,title=%s,description=%s,price=%s WHERE id=%s",(cat,title,desc,price,pid));return redirect("/admin/products?saved=1")
- return apage(uid,"Edit Product","products","<h1>Edit Product</h1>"+_product_form(f"/admin/products/{pid}/edit",r[0],r[1],r[2]or"",r[3]))
+  return apage(uid,"Edit Product","products","<h1>Edit Product</h1>"+_product_form(f"/admin/products/{pid}/edit",r[0],r[1],r[2]or"",r[3])+(backend_html(pid,f"/admin/products/{pid}/backend",f"/admin/products/{pid}/edit","/admin/products")or""))
 @web.route("/admin/products/<int:pid>/toggle",methods=["POST"])
 def admin_product_toggle(pid):
  if not admin_ok():return admin_denied()

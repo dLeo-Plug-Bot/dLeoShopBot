@@ -681,10 +681,10 @@ def suj_buy(uid,pid,uname="",sel=None,exact=True,qty=1):
    return False,"Not available now, try again later",None,p,None
   if not det:
    q("UPDATE log_stock SET status='api_check',api_response=%s,external_id=%s WHERE id=%s",(raw,str(ext or""),oid))
-   if sid:send(sid,f"⚠️ SUJAN ORDER NEEDS CHECK...
-   return False,"⏳ Your order is being confirmed...
-  q("UPDATE log_stock SET status='sold'...
-  if sid:send(sid,f"🔌 API LOG SALE...
+   if sid:send(sid,f"⚠️ SUJAN ORDER NEEDS CHECK\nOrder ID: {ext or oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid}) paid ₦{price:,}\nSujan did not return clear log details. Check Sujan, then deliver or refund in admin.")
+   return False,"⏳ Your order is being confirmed. If it fails, admin will refund you.",None,p,None
+  q("UPDATE log_stock SET status='sold',details=%s,api_response=%s,external_id=%s WHERE id=%s",(det,raw,str(ext or""),oid))
+  if sid:send(sid,f"🔌 API LOG SALE\nOrder ID: {ext or oid}\n{p['cat']} | {p['title']}\nBuyer: @{uname} ({uid})\nSold: ₦{price:,} • Cost: ₦{p['cost']*(setting('SUJAN_RATE')or 1):,.0f}\nProfit: ₦{price-p['cost']*(setting('SUJAN_RATE')or 1):,.0f}")
   return True,"✅ Log Purchased",det,p,str(ext or oid)
  finally:LOCKS.discard(key)
 def catcb(c):

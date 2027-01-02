@@ -2774,7 +2774,7 @@ def apage(uid,title,active,body):
  path=request.path.rstrip("/");home=path=="/admin"
  b=bal(uid)[0]if uid else 0
  groups=[
-  ("Dashboard","/admin",[("Overview","/admin"),("Stats","/admin/stats"),("All Sales","/admin/admin-sales")]),
+  ("Dashboard","/admin",[("Overview","/admin"),("Payout History","/admin/admin-sales")]),
   ("Store","/admin/products",[("Products","/admin/products"),("Categories","/admin/categories"),("Add Log","/dashboard/add-log"),("My Logs","/dashboard/my-logs")]),
   ("All Orders","/admin/orders",[("All","/admin/orders"),("Logs","/admin/orders?type=logs"),("Numbers","/admin/orders?type=numbers"),("Boost","/admin/orders?type=boost")]),
   ("All Users","/admin/users",[("Users","/admin/users"),("Vendors","/admin/vendors"),("Payouts","/admin/payouts")]),

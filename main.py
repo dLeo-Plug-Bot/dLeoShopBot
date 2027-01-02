@@ -1446,6 +1446,11 @@ async def err(up,ctx):
   if up and up.effective_message:await up.effective_message.reply_text("❌ Something went wrong. Press Home 🏠 and try again.")
  except:pass
 web=Flask(__name__)
+import traceback
+@web.errorhandler(500)
+def _err500(e):
+ print("WEB CRASH",request.path,traceback.format_exc(),flush=True)
+ return "<div style='font-family:sans-serif;padding:20px'><h2>Something went wrong 😭</h2><p>Try again, or go back.</p><a href='/'>Back to Shop</a></div>",500
 def web_sig(uid,exp):return hmac.new(WEB_SECRET.encode(),f"{uid}.{exp}".encode(),hashlib.sha256).hexdigest()
 def web_uid():
  c=request.cookies.get("dleo_uid","")
@@ -3010,7 +3015,7 @@ def admin_product_edit(pid):
   cat,title,desc,price=_pform()
   if not cat or not title or price<=0:return apage(uid,"Edit Product","products","<div class=card>❌ Fill category, title and price.</div>"+_product_form(f"/admin/products/{pid}/edit",cat,title,desc,price))
   q("UPDATE log_products SET category=%s,title=%s,description=%s,price=%s WHERE id=%s",(cat,title,desc,price,pid));return redirect("/admin/products?saved=1")
-  return apage(uid,"Edit Product","products","<h1>Edit Product</h1>"+_product_form(f"/admin/products/{pid}/edit",r[0],r[1],r[2]or"",r[3])+(backend_html(pid,f"/admin/products/{pid}/backend",f"/admin/products/{pid}/edit","/admin/products")or""))
+ return apage(uid,"Edit Product","products","<h1>Edit Product</h1>"+_product_form(f"/admin/products/{pid}/edit",r[0],r[1],r[2]or"",r[3])+(backend_html(pid,f"/admin/products/{pid}/backend",f"/admin/products/{pid}/edit","/admin/products")or""))
 @web.route("/admin/products/<int:pid>/toggle",methods=["POST"])
 def admin_product_toggle(pid):
  if not admin_ok():return admin_denied()
@@ -3041,7 +3046,7 @@ def backend_html(pid,base,edit_url,back_url):
  if not r:return None
  rows=q("SELECT s.id,s.details,s.status,s.buyer_id,u.username,s.sold_at,s.sold_price,s.preview FROM log_stock s LEFT JOIN users u ON u.user_id=s.buyer_id WHERE s.product_id=%s ORDER BY CASE s.status WHEN 'available' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END,s.id",(pid,))or[]
  av=sum(1 for x in rows if x[2]=="available");pa=sum(1 for x in rows if x[2]=="paused");so=len(rows)-av-pa
- h=f"<h1>Backend 🔑</h1><div class=card><span class=tag>{esc(r[0])}</span><h3>{esc(r[1])}</h3><p class=muted>₦{r[2]:,} • Title {esc(r[3])}</p><span class='badge b-ok'>Available {av}</span><span class='badge b-wait'>Paused {pa}</span><span class='badge b-info'>Sold {so}</span><div class=acts><a class=sbtn href='{edit_url}'>✏️ Edit Log</a><a class=sbtn href='{back_url}'>⬅️ Back to Logs</a></div></div>"
+ h=f"<h1>Backend 🔑</h1><div class=card><span class=tag>{esc(r[0])}</span><h3>{esc(r[1])}</h3><p class=muted>₦{(r[2] or 0):,} • Title {esc(r[3])}</p><span class='badge b-ok'>Available {av}</span><span class='badge b-wait'>Paused {pa}</span><span class='badge b-info'>Sold {so}</span><div class=acts><a class=sbtn href='{edit_url}'>✏️ Edit Log</a><a class=sbtn href='{back_url}'>⬅️ Back to Logs</a></div></div>"
  h+=f"<div class=card style='margin-top:12px'><h3 style='margin-top:0'>Add Stock</h3><p class=muted>One log per box. Each stock gets its own preview that buyers see and choose from before paying.</p><form method=post action='{base}/add'>"+STOCK_BOXES+"<button class=btn>Save Stock</button></form></div>"
  if not av:h+="<div class='card awarn'>No available backend. Customers see this log as out of stock.</div>"
  for i,(sid_,det,stt,buyer,un,at,sp,pv) in enumerate(rows[:400],1):

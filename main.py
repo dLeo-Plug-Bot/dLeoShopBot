@@ -3013,9 +3013,20 @@ def admin_product_edit(pid):
  if not r:return redirect("/admin/products")
  if request.method=="POST":
   cat,title,desc,price=_pform()
-  if not cat or not title or price<=0:return apage(uid,"Edit Product","products","<div class=card>❌ Fill category, title and price.</div>"+_product_form(f"/admin/products/{pid}/edit",cat,title,desc,price))
-  q("UPDATE log_products SET category=%s,title=%s,description=%s,price=%s WHERE id=%s",(cat,title,desc,price,pid));return redirect("/admin/products?saved=1")
- return apage(uid,"Edit Product","products","<h1>Edit Product</h1>"+_product_form(f"/admin/products/{pid}/edit",r[0],r[1],r[2]or"",r[3])+(backend_html(pid,f"/admin/products/{pid}/backend",f"/admin/products/{pid}/edit","/admin/products")or""))
+  if not cat or not title or price<=0:return redirect(f"/admin/products/{pid}/edit")
+  q("UPDATE log_products SET category=%s,title=%s,description=%s,price=%s WHERE id=%s",(cat,title,desc,price,pid))
+  for k,v in request.form.items():
+   if k.startswith("details_") and v.strip():
+    sid_=k.split("_",1)[1]
+    if sid_.isdigit():q("UPDATE log_stock SET details=%s,preview=%s WHERE id=%s AND product_id=%s AND status IN('available','paused')",(v.strip(),request.form.get(f"preview_{sid_}","").strip(),int(sid_),pid))
+  backs=[(l.strip(),p.strip()) for l,p in zip(request.form.getlist("new_log"),request.form.getlist("new_preview")) if l.strip()]
+  if backs:stock_insert(pid,backs)
+  return redirect("/admin/products?saved=1")
+ opts="".join(f"<option{' selected'if c==r[0] else''}>{esc(c)}</option>"for c in _cats())
+ rows=q("SELECT id,details,preview FROM log_stock WHERE product_id=%s AND status IN('available','paused') ORDER BY id",(pid,))or[]
+ boxes="".join(f"<label>Backend {i}</label><textarea name=details_{sid_} rows=3>{esc(det)}</textarea><label>Preview Details</label><textarea name=preview_{sid_} rows=2>{esc(pv)}</textarea>"for i,(sid_,det,pv) in enumerate(rows,1))
+ h=f"<h1>Edit Log ✏️</h1><div class=card><form method=post><label>Category</label><select name=category required>{opts}</select><label>Title</label><input name=title required value='{esc(r[1])}'><label>Description</label><textarea name=description rows=4>{esc(r[2])}</textarea><label>Price (₦)</label><input name=price type=number min=1 required value='{esc(r[3])}'>{boxes}<div id=moreboxes></div><button type=button class='btn btn2' onclick='addMore()'>+ Add More</button><button class=btn>Save</button></form><a class='btn btn2' href='/admin/products'>Cancel</a></div><script>function addMore(){{var d=document.createElement('div');d.innerHTML=\"<label>New Backend</label><textarea name=new_log rows=3></textarea><label>Preview Details</label><textarea name=new_preview rows=2></textarea>\";document.getElementById('moreboxes').appendChild(d)}}</script>"
+ return apage(uid,"Edit Product","products",h)
 @web.route("/admin/products/<int:pid>/toggle",methods=["POST"])
 def admin_product_toggle(pid):
  if not admin_ok():return admin_denied()
